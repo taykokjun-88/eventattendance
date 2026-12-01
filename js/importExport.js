@@ -1,56 +1,76 @@
-// CSV & Excel (.xlsx / .xls) import/export with Student ID priority auto-mapping
+// Smart CSV & Excel (.xlsx / .xls) importer/exporter with auto-classification for Language Centre, UBD
 
 const COLUMN_ALIASES = {
   ticket_code: [
-    'student id', 'student_id', 'studentid', 'matric', 'matric no', 'matric number',
-    'id number', 'id no', 'id', 'ticket_code', 'ticket code', 'code', 'badge', 'reg id',
-    '学号', '学生证号', '编号', '票号', '签到码'
+    'student id', 'student_id', 'studentid', 'reg no', 'reg. no', 'registration number',
+    'registration no', 'student registration', 'matric', 'matric no', 'matric number',
+    'id number', 'id no', 'student no', 'ticket_code', 'ticket code', 'id',
+    '学号', '学生证号', '编号'
   ],
   name: [
-    'name', 'full name', 'fullname', 'student name', 'attendee', 'guest',
-    '姓名', '名字', '参会人', '学生姓名'
+    'full name', 'fullname', 'student name', 'participant name', 'attendee name',
+    'your name', 'name', 'attendee', 'guest', '姓名', '名字', '参会人'
   ],
   company: [
-    'fico', 'f.i.c.o', 'faculty', 'department', 'dept', 'major', 'programme', 'program', 'class', 'course',
-    'company', 'organization', 'org', 'school', 'affiliation',
-    '所属院系', '院系', '学院', '系别', '专业', '班级', '公司', '单位', '部门'
+    'fico', 'f.i.c.o', 'faculty / institute / centre / office', 'faculty/institute/centre/office',
+    'faculty', 'institute', 'centre', 'center', 'office', 'department', 'dept',
+    'school', 'programme', 'program', 'major', 'affiliation', 'organization', 'org', 'company',
+    '所属院系', '院系', '学院', '系别', '部门'
   ],
   category: [
-    'role', 'identity', 'attendee type', 'participant type', 'category', 'type', 'group', 'status_type',
-    '身份', '类别', '分组', '票种', '分类'
+    'role', 'identity', 'category', 'attendee type', 'participant type', 'designation',
+    'status_type', 'ubd student', 'affiliation type', 'type', 'group', '身份', '类别', '分组'
   ],
   phone: [
-    'phone', 'mobile', 'tel', 'telephone', 'cell', 'contact', 'hp', 'whatsapp',
-    '手机', '手机号', '电话', '联系电话', '联系方式'
+    'phone', 'mobile', 'tel', 'telephone', 'contact', 'hp', 'whatsapp', '手机', '电话'
   ],
-  email: ['email', 'e-mail', 'mail', '邮箱', '电子邮箱', '邮件'],
-  seat: ['seat', 'table', 'seat number', 'table number', 'hall', 'room', '座位', '座位号', '桌号'],
-  notes: ['notes', 'note', 'remark', 'remarks', 'comment', 'memo', 'dietary', '备注', '说明'],
-  checked_in: ['checked_in', 'checked in', 'status', 'attended', 'check-in', 'attendance', '签到', '状态', '已签到']
+  email: ['email', 'e-mail', 'mail', '邮箱'],
+  seat: ['seat', 'table', 'hall', 'room', '座位', '桌号'],
+  notes: ['notes', 'note', 'remark', 'remarks', 'comment', 'dietary', '备注', '说明'],
+  checked_in: ['checked_in', 'checked in', 'attendance', 'attended', 'check-in', '签到', '已签到']
 };
+
+const KNOWN_UBD_FICOS = [
+  'lc', 'language centre', 'language center',
+  'fass', 'fos', 'fit', 'sds', 'ubdsbe', 'sbe', 'shbie', 'ihs', 'paprsb', 'soascis', 'apb', 'apbm',
+  'academy of brunei studies', 'faculty of arts', 'faculty of science', 'faculty of integrated',
+  'school of business', 'school of digital', 'institute of health', 'institute of asian',
+  'institute of policy', 'centre for lifelong', 'c3l', 'ilias', 'ias', 'ips', 'library', 'ubd'
+];
+
+const EMPTY_PLACEHOLDERS = new Set([
+  '', '-', '--', '—', 'n/a', 'na', 'none', 'nil', 'null', 'not applicable', 'no', '无', '没有', '不适用'
+]);
+
+function cleanValue(val) {
+  const s = String(val ?? '').trim();
+  if (EMPTY_PLACEHOLDERS.has(s.toLowerCase())) return '';
+  return s;
+}
 
 function normalizeHeader(h) {
   return String(h || '')
     .replace(/^\uFEFF/, '')
     .trim()
     .toLowerCase()
-    .replace(/[\s_-]+/g, ' ');
+    .replace(/[()[\]:?]/g, ' ')
+    .replace(/[\s_-]+/g, ' ')
+    .trim();
 }
 
 function mapHeaderToField(header) {
   const norm = normalizeHeader(header);
   if (!norm) return null;
-  // Exact alias match first for accuracy (e.g., "id" vs "student id")
+  // Ignore Google Forms Timestamp column
+  if (norm === 'timestamp' || norm === 'submitted at' || norm === 'submission time') return null;
+
+  // Exact match first
   for (const [field, aliases] of Object.entries(COLUMN_ALIASES)) {
-    if (aliases.some((a) => norm === a)) {
-      return field;
-    }
+    if (aliases.some((a) => norm === a)) return field;
   }
-  // Substring fallback
+  // Substring match for long Google Forms question headers
   for (const [field, aliases] of Object.entries(COLUMN_ALIASES)) {
-    if (aliases.some((a) => a.length > 2 && norm.includes(a))) {
-      return field;
-    }
+    if (aliases.some((a) => a.length >= 3 && norm.includes(a))) return field;
   }
   return null;
 }
@@ -59,6 +79,50 @@ function parseBool(val) {
   if (typeof val === 'boolean') return val;
   const s = String(val || '').trim().toLowerCase();
   return ['true', '1', 'yes', 'y', 'checked', 'checked in', 'attended', 'present', '是', '已签到', '✓', '✔'].includes(s);
+}
+
+function looksLikeUbdFico(ficoText) {
+  const s = String(ficoText || '').trim().toLowerCase();
+  if (!s) return false;
+  return KNOWN_UBD_FICOS.some((k) => s === k || s.includes(k));
+}
+
+function looksLikeStudentId(idText) {
+  const s = cleanValue(idText);
+  if (!s) return false;
+  // Matches typical UBD IDs (e.g. 23B1001, 22M0123) or any alphanumeric ID containing digits
+  return /\d/.test(s) && s.length >= 4 && s.length <= 20;
+}
+
+function autoClassifyRole(rawRole, studentId, fico) {
+  const s = cleanValue(rawRole).toLowerCase();
+  if (s) {
+    if (
+      s.includes('student') || s.includes('undergrad') || s.includes('postgrad') ||
+      s.includes('gennext') || s.includes('pelajar') || s.includes('学生') || s.includes('學生')
+    ) {
+      return 'Student';
+    }
+    if (
+      s.includes('ubd staff') || s.includes('staff') || s.includes('lecturer') ||
+      s.includes('professor') || s.includes('academic') || s.includes('admin') ||
+      s.includes('kakitangan') || s.includes('教职') || s.includes('职员')
+    ) {
+      return 'UBD Staff';
+    }
+    if (
+      s.includes('public') || s.includes('external') || s.includes('community') ||
+      s.includes('guest') || s.includes('visitor') || s.includes('awam') ||
+      s.includes('公众') || s.includes('公眾')
+    ) {
+      return 'Public';
+    }
+  }
+
+  // Automatic inference when Role column is empty or missing
+  if (looksLikeStudentId(studentId)) return 'Student';
+  if (looksLikeUbdFico(fico)) return 'UBD Staff';
+  return 'Public';
 }
 
 // RFC-4180 compliant CSV parser
@@ -111,15 +175,6 @@ function parseCsvText(text) {
   return rows.filter((r) => r.some((c) => String(c || '').trim() !== ''));
 }
 
-function normalizeRole(val, hasStudentId) {
-  const s = String(val || '').trim().toLowerCase();
-  if (!s) return hasStudentId ? 'Student' : 'Public';
-  if (s.includes('student') || s.includes('学生') || s.includes('學生')) return 'Student';
-  if (s.includes('ubd') || s.includes('staff') || s.includes('faculty') || s.includes('lecturer') || s.includes('教职') || s.includes('职员')) return 'UBD Staff';
-  if (s.includes('public') || s.includes('guest') || s.includes('visitor') || s.includes('公众') || s.includes('公眾')) return 'Public';
-  return String(val).trim();
-}
-
 function rawTableToAttendees(matrix) {
   if (!matrix || matrix.length < 2) {
     throw new Error('No valid data rows found (file must include a header row and at least one attendee).');
@@ -128,13 +183,25 @@ function rawTableToAttendees(matrix) {
   const headers = matrix[0].map((h) => String(h || '').trim());
   const mapping = headers.map((h) => mapHeaderToField(h));
 
-  // If no 'name' column detected, fallback to first unmapped column (or column 0)
+  // If no 'name' column detected, fallback to first unmapped non-timestamp column
   if (!mapping.includes('name')) {
-    const firstUnmapped = mapping.findIndex((m) => m === null);
-    mapping[firstUnmapped >= 0 ? firstUnmapped : 0] = 'name';
+    const firstValid = headers.findIndex((h, idx) => {
+      const n = normalizeHeader(h);
+      return mapping[idx] === null && n !== 'timestamp' && n !== 'no' && n !== '#';
+    });
+    mapping[firstValid >= 0 ? firstValid : 0] = 'name';
   }
 
+  const detectedColumns = {};
+  headers.forEach((h, idx) => {
+    if (mapping[idx] && !detectedColumns[mapping[idx]]) {
+      detectedColumns[mapping[idx]] = h;
+    }
+  });
+
   const attendees = [];
+  const summary = { Student: 0, 'UBD Staff': 0, Public: 0, ficos: new Set() };
+
   for (let i = 1; i < matrix.length; i++) {
     const cols = matrix[i];
     if (!cols || cols.every((c) => String(c ?? '').trim() === '')) continue;
@@ -160,19 +227,37 @@ function rawTableToAttendees(matrix) {
       if (field === 'checked_in') {
         record.checked_in = parseBool(val);
       } else {
-        const str = String(val).trim();
-        if (str) record[field] = str;
+        const cleaned = cleanValue(val);
+        if (cleaned) record[field] = cleaned;
       }
     }
 
     if (record.name || record.ticket_code) {
       if (!record.name) record.name = record.ticket_code;
-      record.category = normalizeRole(record.category, Boolean(record.ticket_code));
+      const role = autoClassifyRole(record.category, record.ticket_code, record.company);
+      record.category = role;
+      // Only Students keep Student ID
+      if (role !== 'Student') {
+        record.ticket_code = '';
+      }
+      if (summary[role] !== undefined) summary[role]++;
+      if (record.company) summary.ficos.add(record.company);
       attendees.push(record);
     }
   }
 
-  return { headers, mapping, attendees };
+  return {
+    headers,
+    mapping,
+    detectedColumns,
+    summary: {
+      Student: summary.Student,
+      'UBD Staff': summary['UBD Staff'],
+      Public: summary.Public,
+      ficoCount: summary.ficos.size
+    },
+    attendees
+  };
 }
 
 export async function parseAttendeeFile(file) {
@@ -296,7 +381,6 @@ export function exportToExcel(attendees, eventName = 'attendance', eventDate = '
   const totalCheckedIn = checkedPreReg.length + checkedWalkIn.length;
   const preRegRate = totalPreReg > 0 ? `${Math.round((checkedPreReg.length / totalPreReg) * 100)}%` : '0%';
 
-  // Build Role & FICO breakdown for Summary sheet
   const roleStats = new Map([
     ['Student', { checked: 0, walkin: 0, absent: 0 }],
     ['UBD Staff', { checked: 0, walkin: 0, absent: 0 }],
@@ -321,7 +405,7 @@ export function exportToExcel(attendees, eventName = 'attendance', eventDate = '
   }
 
   const summaryMatrix = [
-    ['Event Attendance Summary Report'],
+    ['Language Centre, Universiti Brunei Darussalam — Event Attendance Report'],
     ['Event Name', eventName],
     ['Event Date', eventDate || '-'],
     ['Exported At', formatDateTime(new Date().toISOString())],
@@ -343,9 +427,8 @@ export function exportToExcel(attendees, eventName = 'attendance', eventDate = '
 
   const wb = window.XLSX.utils.book_new();
 
-  // Sheet 1: Summary
   const wsSummary = window.XLSX.utils.aoa_to_sheet(summaryMatrix);
-  wsSummary['!cols'] = [{ wch: 32 }, { wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 18 }];
+  wsSummary['!cols'] = [{ wch: 36 }, { wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 18 }];
   window.XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
 
   const attendeeCols = [
@@ -363,11 +446,8 @@ export function exportToExcel(attendees, eventName = 'attendance', eventDate = '
     window.XLSX.utils.book_append_sheet(wb, ws, sheetName);
   };
 
-  // Sheet 2: Checked In (Pre-Registered)
   addAttendeeSheet(checkedPreReg, 'Checked In (Pre-Reg)');
-  // Sheet 3: Checked In (Walk-in)
   addAttendeeSheet(checkedWalkIn, 'Checked In (Walk-in)');
-  // Sheet 4: Not Checked In
   addAttendeeSheet(notCheckedIn, 'Not Checked In');
 
   const safeName = eventName.replace(/[^\w-]+/g, '_').slice(0, 36) || 'attendance';
@@ -378,10 +458,10 @@ export function downloadTemplateCsv() {
   const headers = ['Name', 'Role', 'Student ID', 'FICO', 'Notes'];
   const sample = [
     ['Marcus Lin', 'Student', '23B1001', 'SDS', ''],
-    ['Dr. Sarah Chen', 'UBD Staff', '', 'FASS', ''],
+    ['Dr. Sarah Chen', 'UBD Staff', '', 'Language Centre', ''],
     ['David Tan', 'Public', '', '', 'Guest']
   ];
   const lines = [headers.join(','), ...sample.map((r) => r.join(','))];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-  triggerDownload(blob, 'attendance_template.csv');
+  triggerDownload(blob, 'LC_UBD_Attendance_Template.csv');
 }

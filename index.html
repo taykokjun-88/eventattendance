@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>Event Attendance Check-In</title>
+  <title>Language Centre, UBD · Event Attendance</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
   <!-- Supabase JS v2 (Auth + Realtime Multi-Staff Sync) -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -24,8 +24,9 @@
             <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
           </svg>
         </div>
-        <h1 class="login-title">Event Check-In Desk</h1>
-        <p class="login-subtitle">Sign in with your registration staff account to manage attendance.</p>
+        <div class="login-kicker">UNIVERSITI BRUNEI DARUSSALAM</div>
+        <h1 class="login-title">Language Centre</h1>
+        <p class="login-subtitle">Event Registration &amp; Attendance Desk — Sign in with your staff account.</p>
       </div>
 
       <div class="login-status-row">
@@ -74,7 +75,8 @@
           </div>
           <div class="brand-text">
             <div class="event-title-row">
-              <span class="app-brand-label">Event Check-In Desk</span>
+              <span class="app-brand-label">Language Centre</span>
+              <span class="brand-ubd-pill">UBD</span>
             </div>
             <div class="status-meta-row">
               <button id="syncStatusBadge" class="sync-pill sync-local" title="Supabase real-time sync settings">
@@ -150,7 +152,7 @@
       <!-- Prominent Active Event Banner -->
       <section class="event-banner" aria-label="Current Event">
         <div class="event-banner-left">
-          <div class="event-banner-eyebrow">ACTIVE EVENT</div>
+          <div class="event-banner-eyebrow">LANGUAGE CENTRE · UNIVERSITI BRUNEI DARUSSALAM</div>
           <div class="event-banner-title-row">
             <h1 id="eventTitle" class="event-banner-title">UBD Main Event</h1>
             <span id="eventDateBadge" class="event-date-pill hidden"></span>
@@ -389,6 +391,7 @@
               <label><input type="radio" name="importMode" value="replace" /> Replace entire list</label>
             </div>
           </div>
+          <div id="importClassificationBar" class="classification-bar"></div>
           <div class="preview-table-wrap">
             <table class="preview-table">
               <thead>

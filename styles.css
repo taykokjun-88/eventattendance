@@ -1,23 +1,30 @@
 :root {
-  --bg: #f4f6fa;
+  --bg: #f6f7f9;
   --surface: #ffffff;
-  --surface-subtle: #f8fafc;
-  --border: #e5e9f0;
-  --border-strong: #cbd5e1;
-  --text: #0f172a;
+  --surface-subtle: #f8f9fb;
+  --border: #e6e8ee;
+  --border-strong: #cdd3de;
+  --text: #10203a;
   --text-secondary: #475569;
   --text-muted: #64748b;
 
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --primary-soft: #eff6ff;
+  /* Language Centre, UBD Modern Academic Palette */
+  --ubd-navy: #13294b;
+  --ubd-navy-mid: #1d3b68;
+  --ubd-gold: #c8962e;
+  --ubd-gold-soft: #fbf5e6;
+  --ubd-gold-border: #ead39c;
 
-  --emerald: #059669;
-  --emerald-bright: #10b981;
+  --primary: #1b3b6f;
+  --primary-hover: #13294b;
+  --primary-soft: #edf2fa;
+
+  --emerald: #047857;
+  --emerald-bright: #0d9488;
   --emerald-soft: #ecfdf5;
   --emerald-border: #a7f3d0;
 
-  --amber: #d97706;
+  --amber: #b45309;
   --amber-soft: #fffbeb;
   --amber-border: #fde68a;
 
@@ -27,9 +34,9 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.08);
-  --shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.16);
+  --shadow-sm: 0 1px 3px rgba(16, 32, 58, 0.04);
+  --shadow-md: 0 8px 24px rgba(16, 32, 58, 0.07);
+  --shadow-lg: 0 22px 54px rgba(16, 32, 58, 0.14);
 }
 
 *, *::before, *::after {
@@ -72,14 +79,18 @@ button, input, select {
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  background: radial-gradient(circle at top, #e0ecff 0%, #f4f6fa 55%);
+  background:
+    radial-gradient(circle at 18% 12%, rgba(200, 150, 46, 0.14) 0%, transparent 42%),
+    radial-gradient(circle at 85% 20%, rgba(19, 41, 75, 0.1) 0%, transparent 45%),
+    var(--bg);
 }
 
 .login-card {
   width: 100%;
-  max-width: 420px;
+  max-width: 430px;
   background: var(--surface);
   border: 1px solid var(--border);
+  border-top: 4px solid var(--ubd-gold);
   border-radius: 20px;
   padding: 32px 28px 26px;
   box-shadow: var(--shadow-lg);
@@ -96,11 +107,22 @@ button, input, select {
   margin: 0 auto 14px;
 }
 
+.login-kicker {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--ubd-gold);
+  margin-bottom: 4px;
+}
+
 .login-title {
   margin: 0;
-  font-size: 22px;
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 25px;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
+  color: var(--ubd-navy);
 }
 
 .login-subtitle {
@@ -194,14 +216,26 @@ button, input, select {
 .brand-logo {
   width: 40px;
   height: 40px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
-  color: #fff;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--ubd-navy) 0%, #244b85 100%);
+  color: #f5d076;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 4px 14px rgba(19, 41, 75, 0.22);
+}
+
+.brand-ubd-pill {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ubd-gold-soft);
+  color: #9a6f14;
+  border: 1px solid var(--ubd-gold-border);
 }
 
 .brand-text {
@@ -457,18 +491,23 @@ button, input, select {
   margin-top: 2px;
 }
 
-/* Prominent Active Event Banner */
+/* Prominent Active Event Banner — Language Centre, UBD Modern Editorial Style */
 .event-banner {
-  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 88% 15%, rgba(200, 150, 46, 0.24) 0%, transparent 45%),
+    linear-gradient(135deg, #102341 0%, #1b3b6f 100%);
   color: #ffffff;
-  border-radius: 18px;
-  padding: 20px 24px;
+  border-radius: 20px;
+  padding: 22px 26px;
+  border-bottom: 3px solid var(--ubd-gold);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 18px;
   flex-wrap: wrap;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 14px 34px rgba(16, 35, 65, 0.16);
 }
 
 .event-banner-left {
@@ -477,10 +516,11 @@ button, input, select {
 }
 
 .event-banner-eyebrow {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #93c5fd;
+  letter-spacing: 0.14em;
+  color: #f3d27a;
   text-transform: uppercase;
 }
 
@@ -489,14 +529,15 @@ button, input, select {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 4px;
+  margin-top: 5px;
 }
 
 .event-banner-title {
   margin: 0;
-  font-size: 26px;
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-size: 27px;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   line-height: 1.2;
   color: #ffffff;
 }
@@ -653,7 +694,7 @@ button, input, select {
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #2563eb 0%, #10b981 100%);
+  background: linear-gradient(90deg, var(--ubd-navy) 0%, var(--emerald-bright) 100%);
   border-radius: 999px;
   transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -1063,16 +1104,16 @@ button, input, select {
 }
 
 .btn-checkin.unchecked {
-  background: #2563eb;
+  background: var(--ubd-navy);
   color: #ffffff;
-  border: 2px solid #2563eb;
-  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.32);
+  border: 2px solid var(--ubd-navy);
+  box-shadow: 0 4px 14px rgba(19, 41, 75, 0.24);
 }
 
 .btn-checkin.unchecked:hover {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.38);
+  background: #1f447d;
+  border-color: #1f447d;
+  box-shadow: 0 6px 18px rgba(19, 41, 75, 0.32);
 }
 
 .btn-checkin.unchecked:active {
@@ -1379,6 +1420,25 @@ mark.hl {
   gap: 5px;
   cursor: pointer;
 }
+
+.classification-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cls-pill {
+  font-size: 12.5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+.cls-student { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.cls-staff { background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; }
+.cls-public { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+.cls-fico { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
 
 .preview-table-wrap {
   max-height: 220px;

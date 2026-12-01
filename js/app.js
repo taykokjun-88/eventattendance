@@ -144,6 +144,7 @@ const els = {
   importError: $('importError'),
   importPreviewSection: $('importPreviewSection'),
   importPreviewSummary: $('importPreviewSummary'),
+  importClassificationBar: $('importClassificationBar'),
   importPreviewBody: $('importPreviewBody'),
   btnConfirmImport: $('btnConfirmImport'),
 
@@ -704,16 +705,26 @@ async function handleImportFile(file) {
   if (!file) return;
   els.importError.classList.add('hidden');
   try {
-    const { attendees } = await parseAttendeeFile(file);
+    const { attendees, summary } = await parseAttendeeFile(file);
     uiState.pendingImportRows = attendees;
-    els.importPreviewSummary.textContent = `Parsed ${attendees.length} attendees (showing first 8 rows)`;
+    els.importPreviewSummary.textContent = `Auto-classified ${attendees.length} pre-registered attendees (previewing first 8)`;
+
+    if (els.importClassificationBar && summary) {
+      els.importClassificationBar.innerHTML = `
+        <span class="cls-pill cls-student">Student: <strong>${summary.Student}</strong></span>
+        <span class="cls-pill cls-staff">UBD Staff: <strong>${summary['UBD Staff']}</strong></span>
+        <span class="cls-pill cls-public">Public: <strong>${summary.Public}</strong></span>
+        <span class="cls-pill cls-fico">FICO Groups: <strong>${summary.ficoCount}</strong></span>
+      `;
+    }
+
     els.importPreviewBody.innerHTML = attendees
       .slice(0, 8)
       .map(
         (r) => `
         <tr>
           <td><strong>${escapeHtml(r.name)}</strong></td>
-          <td>${escapeHtml(r.category || 'Student')}</td>
+          <td><span class="badge ${getRoleBadgeClass(r.category)}">${escapeHtml(r.category || 'Student')}</span></td>
           <td><code>${escapeHtml(r.ticket_code || '—')}</code></td>
           <td>${escapeHtml(r.company || '—')}</td>
           <td>${escapeHtml(r.notes || '')}</td>
