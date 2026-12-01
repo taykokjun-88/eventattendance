@@ -11,9 +11,9 @@ const COLUMN_ALIASES = {
     '姓名', '名字', '参会人', '学生姓名'
   ],
   company: [
-    'faculty', 'department', 'dept', 'major', 'programme', 'program', 'class', 'course',
+    'fico', 'f.i.c.o', 'faculty', 'department', 'dept', 'major', 'programme', 'program', 'class', 'course',
     'company', 'organization', 'org', 'school', 'affiliation',
-    '学院', '系别', '专业', '班级', '公司', '单位', '部门'
+    '所属院系', '院系', '学院', '系别', '专业', '班级', '公司', '单位', '部门'
   ],
   category: [
     'category', 'ticket', 'ticket type', 'type', 'group', 'role', 'tag', 'tier', 'batch',
@@ -199,17 +199,13 @@ function formatDateTime(iso) {
 
 function buildExportRows(attendees) {
   return attendees.map((a) => ({
-    'Student ID': a.ticket_code || '',
     Name: a.name || '',
-    'Department / Program': a.company || '',
-    Category: a.category || 'Pre-Registered',
+    'Student ID': a.ticket_code || '',
+    FICO: a.company || '',
     Status: a.checked_in ? 'Checked In' : 'Not Checked In',
     'Check-in Time': formatDateTime(a.checked_in_at),
     'Checked In By': a.checked_in_by || '',
     'Walk-in': a.is_walk_in ? 'Yes' : 'No',
-    Seat: a.seat || '',
-    Phone: a.phone || '',
-    Email: a.email || '',
     Notes: a.notes || ''
   }));
 }
@@ -269,11 +265,11 @@ export function exportToExcel(attendees, eventName = 'attendance') {
 }
 
 export function downloadTemplateCsv() {
-  const headers = ['Student ID', 'Name', 'Department', 'Category', 'Phone', 'Email', 'Seat', 'Notes'];
+  const headers = ['Name', 'Student ID', 'FICO', 'Notes'];
   const sample = [
-    ['S2026101', 'Marcus Lin', 'Computer Science', 'Pre-Registered', '012-345-6701', 'marcus@university.edu', 'A-01', 'Vegetarian'],
-    ['S2026102', 'Sarah Chen', 'Business Analytics', 'VIP', '012-345-6702', 'sarah@university.edu', 'A-02', ''],
-    ['S2026103', 'David Tan', 'Software Engineering', 'Pre-Registered', '012-345-6703', 'david@university.edu', 'B-10', '']
+    ['Marcus Lin', 'S2026101', 'Faculty of Computing', ''],
+    ['Sarah Chen', 'S2026102', 'Faculty of Business', ''],
+    ['David Tan', 'S2026103', 'Faculty of Engineering', '']
   ];
   const lines = [headers.join(','), ...sample.map((r) => r.join(','))];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });

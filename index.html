@@ -189,7 +189,7 @@
               type="text"
               autocomplete="off"
               spellcheck="false"
-              placeholder="Search Student ID or Name... (Press / to focus)"
+              placeholder="Search Student ID, Name, or FICO... (Press / to focus)"
             />
             <button id="clearSearchBtn" class="clear-search hidden" title="Clear search (Esc)" aria-label="Clear search">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
@@ -250,45 +250,27 @@
       <form id="attendeeForm" class="modal-body">
         <input type="hidden" id="fieldId" />
         <div class="form-grid">
-          <div class="form-group">
-            <label for="fieldTicketCode">Student ID</label>
-            <input id="fieldTicketCode" type="text" placeholder="e.g. S2026105" />
-          </div>
-          <div class="form-group">
-            <label for="fieldName">Full Name <span class="req">*</span></label>
+          <div class="form-group full">
+            <label for="fieldName">Name <span class="req">*</span></label>
             <input id="fieldName" type="text" required placeholder="e.g. Alex Tan" />
           </div>
           <div class="form-group">
-            <label for="fieldCompany">Department / Program</label>
-            <input id="fieldCompany" type="text" placeholder="Optional" />
+            <label for="fieldTicketCode">Student ID <span class="req">*</span></label>
+            <input id="fieldTicketCode" type="text" placeholder="e.g. S2026105" />
           </div>
           <div class="form-group">
-            <label for="fieldCategory">Category</label>
-            <input id="fieldCategory" type="text" list="categorySuggestions" placeholder="Walk-in / Pre-Registered / VIP" />
-            <datalist id="categorySuggestions">
-              <option value="Walk-in"></option>
-              <option value="Pre-Registered"></option>
-              <option value="VIP"></option>
-              <option value="Speaker"></option>
-              <option value="Staff"></option>
-            </datalist>
+            <label for="fieldCompany">FICO (Faculty / Department)</label>
+            <input id="fieldCompany" type="text" list="ficoSuggestions" placeholder="e.g. Faculty of Computing" />
+            <datalist id="ficoSuggestions"></datalist>
           </div>
-          <div class="form-group">
-            <label for="fieldPhone">Phone</label>
-            <input id="fieldPhone" type="tel" placeholder="Optional" />
+          <div class="form-group full">
+            <label for="fieldNotes">Notes (Optional)</label>
+            <input id="fieldNotes" type="text" placeholder="Optional remarks" />
           </div>
-          <div class="form-group">
-            <label for="fieldEmail">Email</label>
-            <input id="fieldEmail" type="email" placeholder="Optional" />
-          </div>
-          <div class="form-group">
-            <label for="fieldSeat">Seat / Group</label>
-            <input id="fieldSeat" type="text" placeholder="Optional" />
-          </div>
-          <div class="form-group">
-            <label for="fieldNotes">Notes</label>
-            <input id="fieldNotes" type="text" placeholder="e.g. Dietary requirement" />
-          </div>
+          <input id="fieldCategory" type="hidden" value="Walk-in" />
+          <input id="fieldPhone" type="hidden" value="" />
+          <input id="fieldEmail" type="hidden" value="" />
+          <input id="fieldSeat" type="hidden" value="" />
           <div class="form-group full" id="walkInCheckRow">
             <label class="checkbox-label">
               <input id="fieldCheckInNow" type="checkbox" checked />
@@ -316,7 +298,7 @@
       </div>
       <div class="modal-body">
         <div class="import-top-bar">
-          <p class="helper-text">Supports <code>.xlsx</code>, <code>.xls</code>, and <code>.csv</code>. Auto-detects columns: <strong>Student ID</strong>, Name, Department, Category, Phone, Email, Seat, Notes.</p>
+          <p class="helper-text">Supports <code>.xlsx</code>, <code>.xls</code>, and <code>.csv</code>. Auto-detects columns: <strong>Name</strong>, <strong>Student ID</strong>, <strong>FICO</strong> (and optional Notes).</p>
           <button type="button" id="btnDownloadTemplate" class="btn btn-secondary btn-sm">Download Template</button>
         </div>
 
@@ -345,11 +327,10 @@
             <table class="preview-table">
               <thead>
                 <tr>
-                  <th>Student ID</th>
                   <th>Name</th>
-                  <th>Department</th>
-                  <th>Category</th>
-                  <th>Phone</th>
+                  <th>Student ID</th>
+                  <th>FICO</th>
+                  <th>Notes</th>
                 </tr>
               </thead>
               <tbody id="importPreviewBody"></tbody>

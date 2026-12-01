@@ -792,7 +792,7 @@ button, input, select {
 
 .student-id-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   padding: 3px 10px;
   background: #eff6ff;
@@ -800,6 +800,21 @@ button, input, select {
   border: 1px solid #bfdbfe;
   border-radius: 8px;
   letter-spacing: 0.02em;
+}
+
+.fico-pill {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 10px;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+.pending-stamp {
+  color: var(--text-muted);
+  font-size: 12.5px;
 }
 
 .attendee-name {

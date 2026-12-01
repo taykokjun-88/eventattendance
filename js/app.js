@@ -257,7 +257,8 @@ function getFilteredAttendees() {
   const list = store.attendees.filter((a) => {
     if (uiState.statusFilter === 'checked' && !a.checked_in) return false;
     if (uiState.statusFilter === 'pending' && a.checked_in) return false;
-    if (uiState.categoryFilter !== 'all' && (a.category || 'Pre-Registered') !== uiState.categoryFilter) {
+    const ficoVal = (a.company || '').trim() || 'Unassigned';
+    if (uiState.categoryFilter !== 'all' && ficoVal !== uiState.categoryFilter) {
       return false;
     }
     if (!q) return true;
@@ -265,10 +266,6 @@ function getFilteredAttendees() {
       a.ticket_code,
       a.name,
       a.company,
-      a.phone,
-      a.email,
-      a.seat,
-      a.category,
       a.notes
     ]
       .filter(Boolean)
@@ -376,39 +373,47 @@ function renderStatsAndCategories() {
   els.tabCountPending.textContent = pending;
   els.tabCountChecked.textContent = checked;
 
-  const catMap = new Map();
+  const ficoMap = new Map();
   for (const a of all) {
-    const c = a.category || 'Pre-Registered';
-    if (!catMap.has(c)) catMap.set(c, { total: 0, checked: 0 });
-    const entry = catMap.get(c);
+    const fico = (a.company || '').trim() || 'Unassigned';
+    if (!ficoMap.has(fico)) ficoMap.set(fico, { total: 0, checked: 0 });
+    const entry = ficoMap.get(fico);
     entry.total++;
     if (a.checked_in) entry.checked++;
   }
 
-  if (uiState.categoryFilter !== 'all' && !catMap.has(uiState.categoryFilter)) {
+  if (uiState.categoryFilter !== 'all' && !ficoMap.has(uiState.categoryFilter)) {
     uiState.categoryFilter = 'all';
   }
 
-  const sortedCats = [...catMap.entries()].sort((a, b) => b[1].total - a[1].total);
-  els.categoryMiniStats.innerHTML = sortedCats
+  const sortedFicos = [...ficoMap.entries()].sort((a, b) => b[1].total - a[1].total);
+  els.categoryMiniStats.innerHTML = sortedFicos
     .slice(0, 6)
     .map(
-      ([cat, stat]) =>
-        `<span class="mini-stat-pill">${escapeHtml(cat)} ${stat.checked}/${stat.total}</span>`
+      ([fico, stat]) =>
+        `<span class="mini-stat-pill">${escapeHtml(fico)} ${stat.checked}/${stat.total}</span>`
     )
     .join('');
 
   els.categoryFilterBar.innerHTML = [
     `<button class="cat-chip ${uiState.categoryFilter === 'all' ? 'active' : ''}" data-cat="all">
-      All Categories <span class="cat-chip-count">${total}</span>
+      All FICO <span class="cat-chip-count">${total}</span>
     </button>`,
-    ...sortedCats.map(
-      ([cat, stat]) =>
-        `<button class="cat-chip ${uiState.categoryFilter === cat ? 'active' : ''}" data-cat="${escapeHtml(cat)}">
-          ${escapeHtml(cat)} <span class="cat-chip-count">${stat.checked}/${stat.total}</span>
+    ...sortedFicos.map(
+      ([fico, stat]) =>
+        `<button class="cat-chip ${uiState.categoryFilter === fico ? 'active' : ''}" data-cat="${escapeHtml(fico)}">
+          ${escapeHtml(fico)} <span class="cat-chip-count">${stat.checked}/${stat.total}</span>
         </button>`
     )
   ].join('');
+
+  const datalist = document.getElementById('ficoSuggestions');
+  if (datalist) {
+    datalist.innerHTML = sortedFicos
+      .filter(([fico]) => fico !== 'Unassigned')
+      .map(([fico]) => `<option value="${escapeHtml(fico)}"></option>`)
+      .join('');
+  }
 }
 
 function renderList() {
@@ -439,44 +444,35 @@ function renderList() {
 
   const html = filtered
     .map((a) => {
-      const badgeCls = getCategoryBadgeClass(a.category);
       const checkedCls = a.checked_in ? 'is-checked' : '';
       const btnCls = a.checked_in ? 'checked' : 'unchecked';
       const btnContent = a.checked_in
         ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Checked In</span>`
         : `<span>Check In</span>`;
 
-      const metaParts = [];
-      if (a.company) metaParts.push(`<span class="meta-item">${highlightMatch(a.company, q)}</span>`);
-      if (a.seat) metaParts.push(`<span class="meta-item">Seat: <strong>${highlightMatch(a.seat, q)}</strong></span>`);
-
-      const contactParts = [];
-      if (a.phone) contactParts.push(`<span>${highlightMatch(a.phone, q)}</span>`);
-      if (a.email) contactParts.push(`<span>${highlightMatch(a.email, q)}</span>`);
-
       const checkStamp = a.checked_in
         ? `<div class="checkin-stamp">
              <span>✓ Checked in ${formatTimeShort(a.checked_in_at)}</span>
              ${a.checked_in_by ? `<span>· by ${escapeHtml(a.checked_in_by)}</span>` : ''}
            </div>`
-        : '';
+        : '<div class="pending-stamp">Not checked in</div>';
 
       return `
         <div class="attendee-row ${checkedCls}" data-id="${escapeHtml(a.id)}">
           <div class="attendee-primary">
             <div class="name-line">
-              ${a.ticket_code ? `<span class="student-id-pill">${highlightMatch(a.ticket_code, q)}</span>` : ''}
               <span class="attendee-name">${highlightMatch(a.name, q)}</span>
-              <span class="badge ${badgeCls}">${escapeHtml(a.category || 'Pre-Registered')}</span>
               ${a.is_walk_in ? '<span class="walkin-tag">Walk-in</span>' : ''}
             </div>
-            ${metaParts.length ? `<div class="meta-line">${metaParts.join('')}</div>` : ''}
+            <div class="meta-line">
+              ${a.ticket_code ? `<span class="student-id-pill">ID: ${highlightMatch(a.ticket_code, q)}</span>` : ''}
+              ${a.company ? `<span class="fico-pill">FICO: ${highlightMatch(a.company, q)}</span>` : ''}
+            </div>
             ${a.notes ? `<div class="notes-line">Note: ${highlightMatch(a.notes, q)}</div>` : ''}
           </div>
 
           <div class="attendee-secondary">
             ${checkStamp}
-            ${contactParts.length ? `<div>${contactParts.join(' · ')}</div>` : ''}
           </div>
 
           <div class="attendee-actions">
@@ -601,11 +597,10 @@ async function handleImportFile(file) {
       .map(
         (r) => `
         <tr>
-          <td><code>${escapeHtml(r.ticket_code || '—')}</code></td>
           <td><strong>${escapeHtml(r.name)}</strong></td>
-          <td>${escapeHtml(r.company)}</td>
-          <td>${escapeHtml(r.category)}</td>
-          <td>${escapeHtml(r.phone)}</td>
+          <td><code>${escapeHtml(r.ticket_code || '—')}</code></td>
+          <td>${escapeHtml(r.company || '—')}</td>
+          <td>${escapeHtml(r.notes || '')}</td>
         </tr>`
       )
       .join('');
