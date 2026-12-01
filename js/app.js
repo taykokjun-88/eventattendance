@@ -826,9 +826,10 @@ function bindEvents() {
   els.fieldCategory.addEventListener('change', syncRoleFieldsVisibility);
   els.fieldTicketCode.addEventListener('input', () => {
     if (els.fieldCategory.value !== 'Student') return;
+    const raw = els.fieldTicketCode.value.trim();
     const currentEmail = els.fieldEmail.value.trim();
     if (!currentEmail || currentEmail.endsWith('@ubd.edu.bn')) {
-      const sid = els.fieldTicketCode.value.trim().toLowerCase();
+      const sid = raw.toLowerCase();
       els.fieldEmail.value = sid ? `${sid}@ubd.edu.bn` : '';
     }
   });

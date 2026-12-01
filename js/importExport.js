@@ -87,16 +87,29 @@ function looksLikeUbdFico(ficoText) {
   return KNOWN_UBD_FICOS.some((k) => s === k || s.includes(k));
 }
 
+// UBD Student ID pattern: 2XBXXXX (e.g. 23B1234, also supports 2XM/2XD for postgrad)
+const UBD_STUDENT_ID_EXACT = /^2\d[bmdBMD]\d{4}$/;
+const UBD_STUDENT_ID_EXTRACT = /\b(2\d[bmdBMD]\d{4})\b/;
+
+function extractStudentId(val) {
+  const s = cleanValue(val);
+  if (!s) return '';
+  const match = s.match(UBD_STUDENT_ID_EXTRACT);
+  if (match) return match[1].toUpperCase();
+  // Fallback for other numeric student IDs (must contain digits so words like "Staff"/"Public" are ignored)
+  if (/\d/.test(s) && s.length >= 4 && s.length <= 20 && !/\s/.test(s)) {
+    return s.toUpperCase();
+  }
+  return '';
+}
+
 function looksLikeStudentId(idText) {
-  const s = cleanValue(idText);
-  if (!s) return false;
-  // Matches typical UBD IDs (e.g. 23B1001, 22M0123) or any alphanumeric ID containing digits
-  return /\d/.test(s) && s.length >= 4 && s.length <= 20;
+  return Boolean(extractStudentId(idText));
 }
 
 function autoClassifyRole(rawRole, studentId, fico) {
-  // Rule: If a valid Student ID is present, role is ALWAYS Student
-  if (cleanValue(studentId)) {
+  // Rule: If a valid Student ID (e.g. 2XBXXXX) is present, role is ALWAYS Student
+  if (looksLikeStudentId(studentId)) {
     return 'Student';
   }
 
@@ -236,6 +249,20 @@ function rawTableToAttendees(matrix) {
     }
 
     if (record.name || record.ticket_code) {
+      // Normalize Student ID (extract 2XBXXXX if embedded, ignore non-ID words like "Staff"/"Public")
+      let normalizedId = extractStudentId(record.ticket_code);
+      // If Student ID column was empty or unmapped, scan all cells in row for 2XBXXXX
+      if (!normalizedId) {
+        for (let c = 0; c < cols.length; c++) {
+          const m = String(cols[c] ?? '').match(UBD_STUDENT_ID_EXTRACT);
+          if (m) {
+            normalizedId = m[1].toUpperCase();
+            break;
+          }
+        }
+      }
+      record.ticket_code = normalizedId;
+
       if (!record.name) record.name = record.ticket_code;
       const role = autoClassifyRole(record.category, record.ticket_code, record.company);
       record.category = role;
