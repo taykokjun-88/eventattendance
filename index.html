@@ -74,13 +74,7 @@
           </div>
           <div class="brand-text">
             <div class="event-title-row">
-              <h1 id="eventTitle" class="event-title" title="Click to rename event">Event Attendance Check-In</h1>
-              <button id="editTitleBtn" class="icon-btn-xs" title="Rename event" aria-label="Rename event">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 20h9"></path>
-                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-                </svg>
-              </button>
+              <span class="app-brand-label">Event Check-In Desk</span>
             </div>
             <div class="status-meta-row">
               <button id="syncStatusBadge" class="sync-pill sync-local" title="Supabase real-time sync settings">
@@ -104,7 +98,7 @@
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
-            <span>Walk-in</span>
+            <span>Walk-in Check-In</span>
           </button>
           <button id="btnImport" class="btn btn-secondary">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -115,17 +109,23 @@
             <span class="hide-sm">Upload List</span>
           </button>
           <div class="dropdown-wrap">
-            <button id="btnExportMenu" class="btn btn-secondary" aria-haspopup="true" aria-expanded="false">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button id="btnExportMenu" class="btn btn-emerald" aria-haspopup="true" aria-expanded="false">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span class="hide-sm">Export</span>
+              <span class="hide-sm">Export Report</span>
             </button>
             <div id="exportDropdown" class="dropdown-menu hidden">
-              <button id="btnExportXlsx" class="dropdown-item">Export Excel (.xlsx)</button>
-              <button id="btnExportCsv" class="dropdown-item">Export CSV (.csv)</button>
+              <button id="btnExportXlsx" class="dropdown-item">
+                <strong>Export Full Excel (.xlsx)</strong>
+                <div class="dropdown-sub">4 tabs: Summary, Pre-Reg, Walk-in, Absent</div>
+              </button>
+              <button id="btnExportCsv" class="dropdown-item">
+                <strong>Export Full CSV (.csv)</strong>
+                <div class="dropdown-sub">Grouped by Pre-Reg / Walk-in / Absent</div>
+              </button>
             </div>
           </div>
           <button id="btnSettings" class="btn btn-icon" title="Settings" aria-label="Settings">
@@ -147,6 +147,31 @@
     </header>
 
     <main class="main-container">
+      <!-- Prominent Active Event Banner -->
+      <section class="event-banner" aria-label="Current Event">
+        <div class="event-banner-left">
+          <div class="event-banner-eyebrow">ACTIVE EVENT</div>
+          <div class="event-banner-title-row">
+            <h1 id="eventTitle" class="event-banner-title">UBD Main Event</h1>
+            <span id="eventDateBadge" class="event-date-pill hidden"></span>
+          </div>
+          <div id="migrationNotice" class="migration-notice hidden">
+            Multi-event SQL migration needed: run the updated <code>supabase/schema.sql</code> in Supabase SQL Editor to create multiple events.
+          </div>
+        </div>
+        <div class="event-banner-controls">
+          <select id="eventSwitcher" class="event-switcher" aria-label="Switch Event"></select>
+          <button id="btnEditEvent" class="btn btn-banner-ghost" title="Edit current event">Edit</button>
+          <button id="btnNewEvent" class="btn btn-banner-primary">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>New Event</span>
+          </button>
+        </div>
+      </section>
+
       <!-- Live KPI Stats Strip -->
       <section class="stats-grid" aria-label="Live Attendance Stats">
         <div class="stat-card">
@@ -242,6 +267,36 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Create / Edit Event Modal -->
+  <div id="eventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="eventModalTitle">Create New Event</h2>
+        <button class="modal-close" data-close-modal="eventModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="eventForm" class="modal-body">
+        <input type="hidden" id="eventFieldId" />
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="eventFieldName">Event Name <span class="req">*</span></label>
+            <input id="eventFieldName" type="text" required placeholder="e.g. UBD Career Fair 2026" />
+          </div>
+          <div class="form-group full">
+            <label for="eventFieldDate">Event Date (Optional)</label>
+            <input id="eventFieldDate" type="date" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnDeleteEvent" class="btn btn-danger-ghost hidden">Delete Event</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-secondary" data-close-modal="eventModal">Cancel</button>
+            <button type="submit" id="btnSubmitEvent" class="btn btn-primary">Create Event</button>
+          </div>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Walk-in / Edit Attendee Modal -->

@@ -6,32 +6,26 @@ import {
   downloadTemplateCsv
 } from './importExport.js';
 
-const SCHEMA_SQL_SNIPPET = `create table if not exists public.attendees (
+const SCHEMA_SQL_SNIPPET = `create table if not exists public.events (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  company text default '',
-  category text not null default 'Pre-Registered',
-  email text default '',
-  phone text default '',
-  ticket_code text default '',
-  seat text default '',
-  notes text default '',
-  checked_in boolean not null default false,
-  checked_in_at timestamptz,
-  checked_in_by text default '',
-  is_walk_in boolean not null default false,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  event_date text default '',
+  created_at timestamptz not null default now()
 );
 
+alter table public.attendees
+  add column if not exists event_id uuid references public.events(id) on delete cascade;
+
 grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.events to anon, authenticated;
 grant select, insert, update, delete on table public.attendees to anon, authenticated;
 
-alter table public.attendees enable row level security;
-create policy "Allow staff all" on public.attendees
+alter table public.events enable row level security;
+drop policy if exists "Allow staff all events" on public.events;
+create policy "Allow staff all events" on public.events
   for all to anon, authenticated using (true) with check (true);
 
-alter publication supabase_realtime add table public.attendees;`;
+alter publication supabase_realtime add table public.events;`;
 
 const store = new AttendanceStore();
 
@@ -62,13 +56,27 @@ const els = {
   loginDemoHint: $('loginDemoHint'),
   btnLoginSettings: $('btnLoginSettings'),
 
-  // Topbar
+  // Topbar & Event Banner
   eventTitle: $('eventTitle'),
-  editTitleBtn: $('editTitleBtn'),
+  eventDateBadge: $('eventDateBadge'),
+  migrationNotice: $('migrationNotice'),
+  eventSwitcher: $('eventSwitcher'),
+  btnEditEvent: $('btnEditEvent'),
+  btnNewEvent: $('btnNewEvent'),
   syncStatusBadge: $('syncStatusBadge'),
   syncStatusText: $('syncStatusText'),
   staffNameDisplay: $('staffNameDisplay'),
   btnSignOut: $('btnSignOut'),
+
+  // Event modal
+  eventModal: $('eventModal'),
+  eventModalTitle: $('eventModalTitle'),
+  eventForm: $('eventForm'),
+  eventFieldId: $('eventFieldId'),
+  eventFieldName: $('eventFieldName'),
+  eventFieldDate: $('eventFieldDate'),
+  btnDeleteEvent: $('btnDeleteEvent'),
+  btnSubmitEvent: $('btnSubmitEvent'),
 
   // Stats
   statTotal: $('statTotal'),
@@ -348,8 +356,30 @@ function renderAuthView() {
 }
 
 function renderMetaAndStatus() {
-  els.eventTitle.textContent = store.meta.eventName;
-  document.title = `${store.meta.eventName} · Check-In`;
+  const activeEvent = store.getActiveEvent();
+  const evName = activeEvent ? activeEvent.name : 'Event Attendance Check-In';
+  const evDate = activeEvent ? activeEvent.event_date : '';
+
+  els.eventTitle.textContent = evName;
+  document.title = `${evName} · Check-In`;
+
+  if (evDate) {
+    els.eventDateBadge.textContent = evDate;
+    els.eventDateBadge.classList.remove('hidden');
+  } else {
+    els.eventDateBadge.classList.add('hidden');
+  }
+
+  els.migrationNotice.classList.toggle('hidden', !store.needsEventsMigration);
+
+  // Populate event switcher
+  els.eventSwitcher.innerHTML = store.events
+    .map(
+      (ev) =>
+        `<option value="${escapeHtml(ev.id)}" ${ev.id === store.activeEventId ? 'selected' : ''}>${escapeHtml(ev.name)}${ev.event_date ? ` (${escapeHtml(ev.event_date)})` : ''}</option>`
+    )
+    .join('');
+
   els.staffNameDisplay.textContent = store.getStaffDisplayName();
   els.prefSoundToggle.checked = store.meta.soundEnabled;
 
@@ -361,27 +391,21 @@ function renderMetaAndStatus() {
 function renderStatsAndCategories() {
   const all = store.attendees;
   const total = all.length;
-  const checked = all.filter((a) => a.checked_in).length;
+  const checkedPreReg = all.filter((a) => a.checked_in && !a.is_walk_in).length;
+  const checkedWalkIn = all.filter((a) => a.checked_in && a.is_walk_in).length;
+  const checked = checkedPreReg + checkedWalkIn;
   const pending = total - checked;
   const walkIns = all.filter((a) => a.is_walk_in).length;
   const rate = total > 0 ? Math.round((checked / total) * 100) : 0;
 
   els.statTotal.textContent = total;
-  els.statWalkInSub.textContent = `Includes ${walkIns} walk-in${walkIns === 1 ? '' : 's'}`;
+  els.statWalkInSub.textContent = `Pre-Reg ${total - walkIns} · Walk-in ${walkIns}`;
   els.statChecked.textContent = checked;
   els.statPending.textContent = pending;
   els.statRate.textContent = `${rate}%`;
   els.progressFill.style.width = `${rate}%`;
 
-  const latestChecked = all
-    .filter((a) => a.checked_in && a.checked_in_at)
-    .sort((a, b) => Date.parse(b.checked_in_at) - Date.parse(a.checked_in_at))[0];
-
-  if (latestChecked) {
-    els.statRecentSub.textContent = `Latest: ${latestChecked.name} (${formatTimeShort(latestChecked.checked_in_at)})`;
-  } else {
-    els.statRecentSub.textContent = 'Waiting for first check-in';
-  }
+  els.statRecentSub.textContent = `Pre-Reg ${checkedPreReg} · Walk-in ${checkedWalkIn}`;
 
   els.tabCountAll.textContent = total;
   els.tabCountPending.textContent = pending;
@@ -565,6 +589,32 @@ function syncRoleFieldsVisibility() {
   if (!isStudent) {
     els.fieldTicketCode.value = '';
   }
+}
+
+function openCreateEventModal() {
+  els.eventModalTitle.textContent = 'Create New Event';
+  els.eventFieldId.value = '';
+  els.eventFieldName.value = '';
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  els.eventFieldDate.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  els.btnDeleteEvent.classList.add('hidden');
+  els.btnSubmitEvent.textContent = 'Create Event';
+  openModal(els.eventModal);
+  setTimeout(() => els.eventFieldName.focus(), 50);
+}
+
+function openEditEventModal() {
+  const active = store.getActiveEvent();
+  if (!active) return;
+  els.eventModalTitle.textContent = 'Edit Event';
+  els.eventFieldId.value = active.id;
+  els.eventFieldName.value = active.name || '';
+  els.eventFieldDate.value = active.event_date || '';
+  els.btnDeleteEvent.classList.toggle('hidden', store.events.length <= 1 || store.needsEventsMigration);
+  els.btnSubmitEvent.textContent = 'Save Event';
+  openModal(els.eventModal);
+  setTimeout(() => els.eventFieldName.focus(), 50);
 }
 
 function openWalkInModal(prefillQuery = '') {
@@ -787,17 +837,62 @@ function bindEvents() {
 
   els.emptyWalkInBtn.addEventListener('click', () => openWalkInModal(uiState.search.trim()));
 
+  // Event switcher & Event modal
+  els.eventSwitcher.addEventListener('change', async (e) => {
+    try {
+      await store.selectEvent(e.target.value);
+      uiState.search = '';
+      uiState.roleFilter = 'all';
+      uiState.ficoFilter = 'all';
+      els.searchInput.value = '';
+      els.clearSearchBtn.classList.add('hidden');
+      const active = store.getActiveEvent();
+      if (active) showToast(`Switched to: ${active.name}`);
+    } catch (err) {
+      showToast('Failed to switch event: ' + err.message);
+    }
+  });
+
+  els.btnNewEvent.addEventListener('click', openCreateEventModal);
+  els.btnEditEvent.addEventListener('click', openEditEventModal);
+
+  els.eventForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = els.eventFieldId.value;
+    const name = els.eventFieldName.value;
+    const event_date = els.eventFieldDate.value;
+    try {
+      els.btnSubmitEvent.disabled = true;
+      if (id) {
+        await store.updateEvent(id, { name, event_date });
+        showToast(`Event updated: ${name}`);
+      } else {
+        const created = await store.createEvent({ name, event_date });
+        showToast(`✓ Created event: ${created.name}`);
+      }
+      closeModal(els.eventModal);
+    } catch (err) {
+      showToast('Event error: ' + err.message);
+    } finally {
+      els.btnSubmitEvent.disabled = false;
+    }
+  });
+
+  els.btnDeleteEvent.addEventListener('click', async () => {
+    const id = els.eventFieldId.value;
+    if (!id) return;
+    if (!confirm('Delete this event and ALL its attendance records? This cannot be undone.')) return;
+    try {
+      await store.deleteEvent(id);
+      closeModal(els.eventModal);
+      showToast('Event deleted');
+    } catch (err) {
+      showToast('Delete failed: ' + err.message);
+    }
+  });
+
   // Topbar actions
   els.btnWalkIn.addEventListener('click', () => openWalkInModal(''));
-
-  const renameEvent = () => {
-    const next = prompt('Enter event title:', store.meta.eventName);
-    if (next && next.trim()) {
-      store.saveMeta({ eventName: next.trim() });
-    }
-  };
-  els.eventTitle.addEventListener('click', renameEvent);
-  els.editTitleBtn.addEventListener('click', renameEvent);
 
   els.syncStatusBadge.addEventListener('click', openSettingsModal);
   els.btnSettings.addEventListener('click', openSettingsModal);
@@ -810,13 +905,15 @@ function bindEvents() {
   document.addEventListener('click', () => els.exportDropdown.classList.add('hidden'));
 
   els.btnExportXlsx.addEventListener('click', () => {
-    exportToExcel(store.attendees, store.meta.eventName);
-    showToast('Exported Excel (.xlsx) attendance report');
+    const active = store.getActiveEvent();
+    exportToExcel(store.attendees, active ? active.name : 'Event', active ? active.event_date : '');
+    showToast('✓ Exported Excel report (Pre-Reg / Walk-in / Not Checked In)');
   });
 
   els.btnExportCsv.addEventListener('click', () => {
-    exportToCsv(store.attendees, store.meta.eventName);
-    showToast('Exported CSV attendance report');
+    const active = store.getActiveEvent();
+    exportToCsv(store.attendees, active ? active.name : 'Event');
+    showToast('✓ Exported grouped CSV report');
   });
 
   // Walk-in / Edit form
@@ -983,7 +1080,7 @@ function bindEvents() {
     btn.addEventListener('click', () => closeModal($(btn.dataset.closeModal)));
   });
 
-  [els.attendeeModal, els.importModal, els.settingsModal].forEach((backdrop) => {
+  [els.eventModal, els.attendeeModal, els.importModal, els.settingsModal].forEach((backdrop) => {
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) closeModal(backdrop);
     });
@@ -995,7 +1092,7 @@ function bindEvents() {
     const inInput = tag === 'input' || tag === 'textarea' || tag === 'select';
 
     if (e.key === 'Escape') {
-      const openModals = [els.attendeeModal, els.importModal, els.settingsModal].filter(
+      const openModals = [els.eventModal, els.attendeeModal, els.importModal, els.settingsModal].filter(
         (m) => !m.classList.contains('hidden')
       );
       if (openModals.length) {

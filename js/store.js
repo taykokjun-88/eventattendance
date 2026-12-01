@@ -1,6 +1,8 @@
 import { SAMPLE_ATTENDEES } from './sampleData.js';
 
-const STORAGE_DATA_KEY = 'event_attendance_demo_data_v2';
+const STORAGE_DATA_KEY = 'event_attendance_demo_data_v3';
+const STORAGE_EVENTS_KEY = 'event_attendance_demo_events_v3';
+const STORAGE_ACTIVE_EVENT_KEY = 'event_attendance_active_event_v1';
 const STORAGE_CFG_KEY = 'event_attendance_supabase_cfg_v1';
 const STORAGE_META_KEY = 'event_attendance_meta_v2';
 const STORAGE_DEMO_USER_KEY = 'event_attendance_demo_user_v1';
@@ -20,12 +22,21 @@ function isValidHeaderAscii(str) {
   return /^[\x21-\x7E]+$/.test(str);
 }
 
+function todayIsoDate() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export class AttendanceStore {
   constructor() {
     this.mode = 'local'; // 'supabase' | 'local'
     this.connectionStatus = 'local'; // 'connected' | 'connecting' | 'error' | 'local'
     this.connectionError = '';
-    this.attendees = [];
+    this.events = [];
+    this.activeEventId = localStorage.getItem(STORAGE_ACTIVE_EVENT_KEY) || '';
+    this.attendees = []; // attendees for the currently active event
+    this.allLocalAttendees = []; // local demo mode cache across all events
     this.supabase = null;
     this.realtimeChannel = null;
     this.broadcastChannel = null;
@@ -33,8 +44,9 @@ export class AttendanceStore {
     this.listeners = new Set();
     this.configSource = 'none';
     this.config = { supabaseUrl: '', supabaseAnonKey: '' };
-    this.user = null; // { email, displayName } | null
+    this.user = null;
     this.authReady = false;
+    this.needsEventsMigration = false;
     this.meta = this.loadMeta();
   }
 
@@ -42,12 +54,12 @@ export class AttendanceStore {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_META_KEY) || '{}');
       return {
-        eventName: saved.eventName || 'Event Attendance Check-In',
+        defaultEventName: saved.eventName || 'UBD Main Event',
         soundEnabled: saved.soundEnabled !== false
       };
     } catch {
       return {
-        eventName: 'Event Attendance Check-In',
+        defaultEventName: 'UBD Main Event',
         soundEnabled: true
       };
     }
@@ -61,6 +73,10 @@ export class AttendanceStore {
       // ignore
     }
     this.emit('meta');
+  }
+
+  getActiveEvent() {
+    return this.events.find((e) => e.id === this.activeEventId) || this.events[0] || null;
   }
 
   getStaffDisplayName() {
@@ -95,11 +111,11 @@ export class AttendanceStore {
         }
       }
     } catch {
-      // Expected in local static mode
+      // Expected in static local mode
     }
 
-    if (envCfg.eventName && !localStorage.getItem(STORAGE_META_KEY)) {
-      this.meta.eventName = envCfg.eventName;
+    if (envCfg.eventName) {
+      this.meta.defaultEventName = envCfg.eventName;
     }
 
     let savedCfg = { supabaseUrl: '', supabaseAnonKey: '' };
@@ -138,32 +154,57 @@ export class AttendanceStore {
     this.mode = 'local';
     this.connectionStatus = 'local';
     this.connectionError = '';
+    this.needsEventsMigration = false;
 
     try {
-      const savedUser = JSON.parse(localStorage.getItem(STORAGE_DEMO_USER_KEY) || 'null');
-      this.user = savedUser;
+      this.user = JSON.parse(localStorage.getItem(STORAGE_DEMO_USER_KEY) || 'null');
     } catch {
       this.user = null;
     }
 
     try {
-      const raw = localStorage.getItem(STORAGE_DATA_KEY);
-      if (raw) {
-        this.attendees = JSON.parse(raw);
+      const rawEvents = localStorage.getItem(STORAGE_EVENTS_KEY);
+      const rawAttendees = localStorage.getItem(STORAGE_DATA_KEY);
+      if (rawEvents && rawAttendees) {
+        this.events = JSON.parse(rawEvents);
+        this.allLocalAttendees = JSON.parse(rawAttendees);
       } else {
-        this.attendees = structuredClone(SAMPLE_ATTENDEES);
+        const defaultEvent = {
+          id: 'demo-event-1',
+          name: this.meta.defaultEventName || 'UBD Main Event',
+          event_date: todayIsoDate(),
+          created_at: new Date().toISOString()
+        };
+        this.events = [defaultEvent];
+        this.allLocalAttendees = SAMPLE_ATTENDEES.map((a) => ({
+          ...a,
+          event_id: defaultEvent.id
+        }));
         this.persistLocal();
       }
     } catch {
-      this.attendees = structuredClone(SAMPLE_ATTENDEES);
+      const defaultEvent = {
+        id: 'demo-event-1',
+        name: 'UBD Main Event',
+        event_date: todayIsoDate(),
+        created_at: new Date().toISOString()
+      };
+      this.events = [defaultEvent];
+      this.allLocalAttendees = SAMPLE_ATTENDEES.map((a) => ({ ...a, event_id: defaultEvent.id }));
     }
 
+    this.ensureValidActiveEvent();
+    this.syncActiveLocalAttendees();
+
     if (typeof BroadcastChannel !== 'undefined' && !this.broadcastChannel) {
-      this.broadcastChannel = new BroadcastChannel('event-attendance-local-sync');
+      this.broadcastChannel = new BroadcastChannel('event-attendance-local-sync-v3');
       this.broadcastChannel.onmessage = (event) => {
         if (this.mode !== 'local') return;
-        if (event.data && event.data.type === 'sync' && Array.isArray(event.data.attendees)) {
-          this.attendees = event.data.attendees;
+        if (event.data && event.data.type === 'sync') {
+          if (Array.isArray(event.data.events)) this.events = event.data.events;
+          if (Array.isArray(event.data.attendees)) this.allLocalAttendees = event.data.attendees;
+          this.ensureValidActiveEvent();
+          this.syncActiveLocalAttendees();
           this.emit('remote');
         }
       };
@@ -172,14 +213,38 @@ export class AttendanceStore {
     this.emit('init');
   }
 
+  ensureValidActiveEvent() {
+    if (!this.events.length) {
+      this.activeEventId = '';
+      return;
+    }
+    if (!this.events.some((e) => e.id === this.activeEventId)) {
+      this.activeEventId = this.events[0].id;
+    }
+    try {
+      localStorage.setItem(STORAGE_ACTIVE_EVENT_KEY, this.activeEventId);
+    } catch {
+      // ignore
+    }
+  }
+
+  syncActiveLocalAttendees() {
+    this.attendees = this.allLocalAttendees.filter((a) => a.event_id === this.activeEventId);
+  }
+
   persistLocal() {
     try {
-      localStorage.setItem(STORAGE_DATA_KEY, JSON.stringify(this.attendees));
+      localStorage.setItem(STORAGE_EVENTS_KEY, JSON.stringify(this.events));
+      localStorage.setItem(STORAGE_DATA_KEY, JSON.stringify(this.allLocalAttendees));
     } catch (err) {
       console.warn('localStorage write failed:', err);
     }
     if (this.broadcastChannel) {
-      this.broadcastChannel.postMessage({ type: 'sync', attendees: this.attendees });
+      this.broadcastChannel.postMessage({
+        type: 'sync',
+        events: this.events,
+        attendees: this.allLocalAttendees
+      });
     }
   }
 
@@ -257,33 +322,31 @@ export class AttendanceStore {
       this.mode = 'supabase';
       this.config = { supabaseUrl: cleanUrl, supabaseAnonKey: cleanKey };
 
-      // Check existing login session
       const { data: sessionData } = await client.auth.getSession();
       this.user = this.formatSupabaseUser(sessionData?.session?.user || null);
 
-      // Listen for auth state changes
       const { data: listenerData } = client.auth.onAuthStateChange((_event, session) => {
         const nextUser = this.formatSupabaseUser(session?.user || null);
         const changed = nextUser?.email !== this.user?.email;
         this.user = nextUser;
         if (this.user && changed) {
-          this.loadSupabaseAttendees();
+          this.loadSupabaseData();
         } else if (!this.user) {
           this.teardownRealtime();
           this.attendees = [];
+          this.events = [];
           this.emit('auth');
         }
       });
       this.authSub = listenerData?.subscription || null;
 
       if (this.user) {
-        const loaded = await this.loadSupabaseAttendees();
-        return loaded;
+        return await this.loadSupabaseData();
       } else {
-        // Connected & waiting for staff login
         this.connectionStatus = 'connected';
         this.connectionError = '';
         this.attendees = [];
+        this.events = [];
         this.emit('auth');
         return { ok: true };
       }
@@ -296,49 +359,146 @@ export class AttendanceStore {
     }
   }
 
-  async loadSupabaseAttendees() {
+  async loadSupabaseData() {
     if (!this.supabase) return { ok: false, error: 'Supabase client not initialized.' };
     try {
-      const { data, error } = await this.supabase
-        .from('attendees')
+      // 1. Load events
+      const { data: evData, error: evErr } = await this.supabase
+        .from('events')
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (error) {
-        throw new Error(error.message || 'Cannot read attendees table. Please run schema.sql.');
+      if (evErr) {
+        // Fallback if user hasn't run multi-event SQL migration yet
+        if (evErr.message && (evErr.message.includes('events') || evErr.code === '42P01' || evErr.code === 'PGRST205')) {
+          this.needsEventsMigration = true;
+          this.events = [{ id: 'legacy', name: this.meta.defaultEventName || 'Main Event', event_date: todayIsoDate() }];
+          this.activeEventId = 'legacy';
+          return await this.loadLegacyAttendees();
+        }
+        throw new Error(evErr.message);
       }
 
-      this.attendees = data || [];
+      this.needsEventsMigration = false;
+      this.events = evData || [];
+
+      // If no event exists yet, create a default one automatically
+      if (this.events.length === 0) {
+        const { data: created, error: createErr } = await this.supabase
+          .from('events')
+          .insert({ name: this.meta.defaultEventName || 'Main Event', event_date: todayIsoDate() })
+          .select()
+          .single();
+        if (createErr) throw new Error(createErr.message);
+        this.events = [created];
+
+        // Attach any pre-existing attendees with null event_id to this first event
+        await this.supabase
+          .from('attendees')
+          .update({ event_id: created.id })
+          .is('event_id', null);
+      }
+
+      this.ensureValidActiveEvent();
+      await this.loadActiveEventAttendees();
+      this.subscribeSupabaseRealtime();
       this.connectionStatus = 'connected';
       this.connectionError = '';
-      this.subscribeSupabaseRealtime();
       this.emit('init');
       return { ok: true };
     } catch (err) {
       this.connectionStatus = 'error';
-      this.connectionError = err.message || 'Failed to load attendees.';
+      this.connectionError = err.message || 'Failed to load data from Supabase.';
       this.emit('status');
       return { ok: false, error: this.connectionError };
     }
+  }
+
+  async loadLegacyAttendees() {
+    const { data, error } = await this.supabase
+      .from('attendees')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    this.attendees = data || [];
+    this.connectionStatus = 'connected';
+    this.connectionError = '';
+    this.subscribeSupabaseRealtime();
+    this.emit('init');
+    return { ok: true };
+  }
+
+  async loadActiveEventAttendees() {
+    if (!this.supabase || !this.activeEventId) {
+      this.attendees = [];
+      return;
+    }
+    if (this.needsEventsMigration) {
+      await this.loadLegacyAttendees();
+      return;
+    }
+    const { data, error } = await this.supabase
+      .from('attendees')
+      .select('*')
+      .eq('event_id', this.activeEventId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    this.attendees = data || [];
   }
 
   subscribeSupabaseRealtime() {
     if (!this.supabase) return;
     this.teardownRealtime();
 
-    this.realtimeChannel = this.supabase
-      .channel('public:attendees')
-      .on(
+    const channel = this.supabase.channel('public:attendance-live');
+
+    if (!this.needsEventsMigration) {
+      channel.on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'attendees' },
+        { event: '*', schema: 'public', table: 'events' },
         (payload) => {
           const { eventType, new: newRow, old: oldRow } = payload;
           if (eventType === 'INSERT' && newRow) {
-            if (!this.attendees.some((a) => a.id === newRow.id)) {
-              this.attendees = [newRow, ...this.attendees];
+            if (!this.events.some((e) => e.id === newRow.id)) {
+              this.events = [newRow, ...this.events];
               this.emit('remote');
             }
           } else if (eventType === 'UPDATE' && newRow) {
+            const idx = this.events.findIndex((e) => e.id === newRow.id);
+            if (idx >= 0) {
+              const next = [...this.events];
+              next[idx] = newRow;
+              this.events = next;
+              this.emit('remote');
+            }
+          } else if (eventType === 'DELETE' && oldRow) {
+            this.events = this.events.filter((e) => e.id !== oldRow.id);
+            if (this.activeEventId === oldRow.id) {
+              this.ensureValidActiveEvent();
+              this.loadActiveEventAttendees().then(() => this.emit('remote'));
+            } else {
+              this.emit('remote');
+            }
+          }
+        }
+      );
+    }
+
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'attendees' },
+      (payload) => {
+        const { eventType, new: newRow, old: oldRow } = payload;
+        const matchesActive = (row) =>
+          this.needsEventsMigration || !row || !row.event_id || row.event_id === this.activeEventId;
+
+        if (eventType === 'INSERT' && newRow && matchesActive(newRow)) {
+          if (!this.attendees.some((a) => a.id === newRow.id)) {
+            this.attendees = [newRow, ...this.attendees];
+            this.emit('remote');
+          }
+        } else if (eventType === 'UPDATE' && newRow) {
+          if (matchesActive(newRow)) {
             const idx = this.attendees.findIndex((a) => a.id === newRow.id);
             if (idx >= 0) {
               const next = [...this.attendees];
@@ -348,25 +508,133 @@ export class AttendanceStore {
               this.attendees = [newRow, ...this.attendees];
             }
             this.emit('remote');
-          } else if (eventType === 'DELETE' && oldRow) {
-            this.attendees = this.attendees.filter((a) => a.id !== oldRow.id);
+          } else {
+            this.attendees = this.attendees.filter((a) => a.id !== newRow.id);
             this.emit('remote');
           }
+        } else if (eventType === 'DELETE' && oldRow) {
+          this.attendees = this.attendees.filter((a) => a.id !== oldRow.id);
+          this.emit('remote');
         }
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          this.connectionStatus = 'connected';
-          this.emit('status');
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          this.connectionStatus = 'error';
-          this.connectionError = 'Realtime sync disconnected. Reconnecting...';
-          this.emit('status');
-        }
-      });
+      }
+    );
+
+    this.realtimeChannel = channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        this.connectionStatus = 'connected';
+        this.emit('status');
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        this.connectionStatus = 'error';
+        this.connectionError = 'Realtime sync disconnected. Reconnecting...';
+        this.emit('status');
+      }
+    });
   }
 
-  // Staff Authentication (supports 3+ individual staff accounts via Supabase Auth)
+  // ==================== Event Management ====================
+  async selectEvent(eventId) {
+    if (!eventId || eventId === this.activeEventId) return;
+    this.activeEventId = eventId;
+    try {
+      localStorage.setItem(STORAGE_ACTIVE_EVENT_KEY, eventId);
+    } catch {
+      // ignore
+    }
+
+    if (this.mode === 'supabase' && this.supabase) {
+      await this.loadActiveEventAttendees();
+    } else {
+      this.syncActiveLocalAttendees();
+    }
+    this.emit('event');
+  }
+
+  async createEvent({ name, event_date = '' }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) throw new Error('Please enter an event name.');
+    const cleanDate = String(event_date || '').trim();
+
+    if (this.mode === 'supabase' && this.supabase) {
+      if (this.needsEventsMigration) {
+        throw new Error('Please run the updated schema.sql in Supabase SQL Editor first to enable multiple events.');
+      }
+      const { data, error } = await this.supabase
+        .from('events')
+        .insert({ name: cleanName, event_date: cleanDate })
+        .select()
+        .single();
+      if (error) throw new Error(error.message || 'Failed to create event.');
+
+      if (!this.events.some((e) => e.id === data.id)) {
+        this.events = [data, ...this.events];
+      }
+      await this.selectEvent(data.id);
+      return data;
+    } else {
+      const created = {
+        id: generateId(),
+        name: cleanName,
+        event_date: cleanDate,
+        created_at: new Date().toISOString()
+      };
+      this.events = [created, ...this.events];
+      this.activeEventId = created.id;
+      localStorage.setItem(STORAGE_ACTIVE_EVENT_KEY, created.id);
+      this.syncActiveLocalAttendees();
+      this.persistLocal();
+      this.emit('event');
+      return created;
+    }
+  }
+
+  async updateEvent(eventId, { name, event_date }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) throw new Error('Event name cannot be empty.');
+    const cleanDate = String(event_date ?? '').trim();
+
+    if (this.mode === 'supabase' && this.supabase) {
+      if (this.needsEventsMigration) {
+        this.events = this.events.map((e) => (e.id === eventId ? { ...e, name: cleanName, event_date: cleanDate } : e));
+        this.saveMeta({ defaultEventName: cleanName });
+        return;
+      }
+      const { error } = await this.supabase
+        .from('events')
+        .update({ name: cleanName, event_date: cleanDate })
+        .eq('id', eventId);
+      if (error) throw new Error(error.message || 'Failed to update event.');
+      this.events = this.events.map((e) => (e.id === eventId ? { ...e, name: cleanName, event_date: cleanDate } : e));
+      this.emit('event');
+    } else {
+      this.events = this.events.map((e) => (e.id === eventId ? { ...e, name: cleanName, event_date: cleanDate } : e));
+      this.persistLocal();
+      this.emit('event');
+    }
+  }
+
+  async deleteEvent(eventId) {
+    if (this.events.length <= 1) {
+      throw new Error('You must keep at least one event.');
+    }
+    if (this.mode === 'supabase' && this.supabase) {
+      if (this.needsEventsMigration) return;
+      const { error } = await this.supabase.from('events').delete().eq('id', eventId);
+      if (error) throw new Error(error.message || 'Failed to delete event.');
+      this.events = this.events.filter((e) => e.id !== eventId);
+      this.ensureValidActiveEvent();
+      await this.loadActiveEventAttendees();
+      this.emit('event');
+    } else {
+      this.events = this.events.filter((e) => e.id !== eventId);
+      this.allLocalAttendees = this.allLocalAttendees.filter((a) => a.event_id !== eventId);
+      this.ensureValidActiveEvent();
+      this.syncActiveLocalAttendees();
+      this.persistLocal();
+      this.emit('event');
+    }
+  }
+
+  // ==================== Auth ====================
   async signIn(emailInput, password) {
     const email = String(emailInput || '').trim();
     const pwd = String(password || '');
@@ -375,21 +643,13 @@ export class AttendanceStore {
     }
 
     if (this.mode === 'supabase' && this.supabase) {
-      const { data, error } = await this.supabase.auth.signInWithPassword({
-        email,
-        password: pwd
-      });
-      if (error) {
-        return { ok: false, error: error.message || 'Invalid email or password.' };
-      }
+      const { data, error } = await this.supabase.auth.signInWithPassword({ email, password: pwd });
+      if (error) return { ok: false, error: error.message || 'Invalid email or password.' };
       this.user = this.formatSupabaseUser(data.user);
-      const loadRes = await this.loadSupabaseAttendees();
-      if (!loadRes.ok) {
-        return { ok: true, warning: loadRes.error };
-      }
+      const loadRes = await this.loadSupabaseData();
+      if (!loadRes.ok) return { ok: true, warning: loadRes.error };
       return { ok: true };
     } else {
-      // Local Demo Mode login
       const displayName = email.includes('@') ? email.split('@')[0] : email;
       this.user = { email, displayName };
       try {
@@ -408,6 +668,7 @@ export class AttendanceStore {
       await this.supabase.auth.signOut();
       this.user = null;
       this.attendees = [];
+      this.events = [];
     } else {
       this.user = null;
       localStorage.removeItem(STORAGE_DEMO_USER_KEY);
@@ -439,12 +700,13 @@ export class AttendanceStore {
 
   async refresh() {
     if (this.mode === 'supabase' && this.supabase && this.user) {
-      await this.loadSupabaseAttendees();
+      await this.loadSupabaseData();
     } else {
       this.emit('data');
     }
   }
 
+  // ==================== Attendees CRUD ====================
   async toggleCheckIn(id, forceState = null) {
     const idx = this.attendees.findIndex((a) => a.id === id);
     if (idx === -1) return null;
@@ -483,6 +745,7 @@ export class AttendanceStore {
         throw new Error(error.message || 'Failed to sync check-in.');
       }
     } else {
+      this.allLocalAttendees = this.allLocalAttendees.map((a) => (a.id === id ? updated : a));
       this.persistLocal();
     }
 
@@ -496,7 +759,7 @@ export class AttendanceStore {
       ticket_code: (input.ticket_code || '').trim(),
       name: (input.name || '').trim(),
       company: (input.company || '').trim(),
-      category: (input.category || 'Walk-in').trim() || 'Walk-in',
+      category: (input.category || 'Student').trim() || 'Student',
       email: (input.email || '').trim(),
       phone: (input.phone || '').trim(),
       seat: (input.seat || '').trim(),
@@ -507,9 +770,11 @@ export class AttendanceStore {
       is_walk_in: Boolean(input.is_walk_in)
     };
 
-    if (!payload.name) {
-      throw new Error('Please enter the attendee name.');
+    if (!this.needsEventsMigration && this.activeEventId) {
+      payload.event_id = this.activeEventId;
     }
+
+    if (!payload.name) throw new Error('Please enter the attendee name.');
 
     if (this.mode === 'supabase' && this.supabase) {
       const { data, error } = await this.supabase
@@ -517,7 +782,6 @@ export class AttendanceStore {
         .insert(payload)
         .select()
         .single();
-
       if (error) throw new Error(error.message || 'Failed to add attendee.');
 
       if (!this.attendees.some((a) => a.id === data.id)) {
@@ -529,9 +793,11 @@ export class AttendanceStore {
       const localRecord = {
         id: generateId(),
         ...payload,
+        event_id: this.activeEventId,
         created_at: nowIso
       };
-      this.attendees = [localRecord, ...this.attendees];
+      this.allLocalAttendees = [localRecord, ...this.allLocalAttendees];
+      this.syncActiveLocalAttendees();
       this.persistLocal();
       this.emit('data');
       return localRecord;
@@ -546,7 +812,7 @@ export class AttendanceStore {
       ticket_code: (patch.ticket_code ?? this.attendees[idx].ticket_code).trim(),
       name: (patch.name ?? this.attendees[idx].name).trim(),
       company: (patch.company ?? this.attendees[idx].company).trim(),
-      category: (patch.category ?? this.attendees[idx].category).trim() || 'Pre-Registered',
+      category: (patch.category ?? this.attendees[idx].category).trim() || 'Student',
       email: (patch.email ?? this.attendees[idx].email).trim(),
       phone: (patch.phone ?? this.attendees[idx].phone).trim(),
       seat: (patch.seat ?? this.attendees[idx].seat).trim(),
@@ -562,17 +828,14 @@ export class AttendanceStore {
     this.emit('data');
 
     if (this.mode === 'supabase' && this.supabase) {
-      const { error } = await this.supabase
-        .from('attendees')
-        .update(cleanPatch)
-        .eq('id', id);
-
+      const { error } = await this.supabase.from('attendees').update(cleanPatch).eq('id', id);
       if (error) {
         this.attendees = prev;
         this.emit('data');
         throw new Error(error.message || 'Failed to update attendee.');
       }
     } else {
+      this.allLocalAttendees = this.allLocalAttendees.map((a) => (a.id === id ? nextList[idx] : a));
       this.persistLocal();
     }
 
@@ -592,6 +855,7 @@ export class AttendanceStore {
         throw new Error(error.message || 'Failed to delete attendee.');
       }
     } else {
+      this.allLocalAttendees = this.allLocalAttendees.filter((a) => a.id !== id);
       this.persistLocal();
     }
   }
@@ -600,32 +864,36 @@ export class AttendanceStore {
     const nowIso = new Date().toISOString();
     const cleaned = rows
       .filter((r) => r && (String(r.name || '').trim() || String(r.ticket_code || '').trim()))
-      .map((r) => ({
-        ticket_code: String(r.ticket_code || '').trim(),
-        name: String(r.name || r.ticket_code || '').trim(),
-        company: String(r.company || '').trim(),
-        category: String(r.category || 'Pre-Registered').trim() || 'Pre-Registered',
-        email: String(r.email || '').trim(),
-        phone: String(r.phone || '').trim(),
-        seat: String(r.seat || '').trim(),
-        notes: String(r.notes || '').trim(),
-        checked_in: Boolean(r.checked_in),
-        checked_in_at: r.checked_in ? (r.checked_in_at || nowIso) : null,
-        checked_in_by: r.checked_in ? (r.checked_in_by || 'Imported') : '',
-        is_walk_in: Boolean(r.is_walk_in)
-      }));
+      .map((r) => {
+        const rec = {
+          ticket_code: String(r.ticket_code || '').trim(),
+          name: String(r.name || r.ticket_code || '').trim(),
+          company: String(r.company || '').trim(),
+          category: String(r.category || 'Student').trim() || 'Student',
+          email: String(r.email || '').trim(),
+          phone: String(r.phone || '').trim(),
+          seat: String(r.seat || '').trim(),
+          notes: String(r.notes || '').trim(),
+          checked_in: Boolean(r.checked_in),
+          checked_in_at: r.checked_in ? (r.checked_in_at || nowIso) : null,
+          checked_in_by: r.checked_in ? (r.checked_in_by || 'Imported') : '',
+          is_walk_in: Boolean(r.is_walk_in)
+        };
+        if (!this.needsEventsMigration && this.activeEventId) {
+          rec.event_id = this.activeEventId;
+        }
+        return rec;
+      });
 
-    if (cleaned.length === 0) {
-      throw new Error('No valid attendee rows found.');
-    }
+    if (cleaned.length === 0) throw new Error('No valid attendee rows found.');
 
     if (this.mode === 'supabase' && this.supabase) {
       if (importMode === 'replace') {
-        const { error: delErr } = await this.supabase
-          .from('attendees')
-          .delete()
-          .neq('id', '00000000-0000-0000-0000-000000000000');
-        if (delErr) throw new Error('Failed to clear existing list: ' + delErr.message);
+        const query = this.supabase.from('attendees').delete();
+        const { error: delErr } = this.needsEventsMigration
+          ? await query.neq('id', '00000000-0000-0000-0000-000000000000')
+          : await query.eq('event_id', this.activeEventId);
+        if (delErr) throw new Error('Failed to clear existing list for this event: ' + delErr.message);
       }
 
       const chunkSize = 200;
@@ -635,15 +903,25 @@ export class AttendanceStore {
         if (error) throw new Error('Bulk import failed: ' + error.message);
       }
 
-      await this.refresh();
+      await this.loadActiveEventAttendees();
+      this.emit('data');
       return cleaned.length;
     } else {
       const localRows = cleaned.map((r) => ({
         id: generateId(),
         ...r,
+        event_id: this.activeEventId,
         created_at: nowIso
       }));
-      this.attendees = importMode === 'replace' ? localRows : [...localRows, ...this.attendees];
+      if (importMode === 'replace') {
+        this.allLocalAttendees = [
+          ...localRows,
+          ...this.allLocalAttendees.filter((a) => a.event_id !== this.activeEventId)
+        ];
+      } else {
+        this.allLocalAttendees = [...localRows, ...this.allLocalAttendees];
+      }
+      this.syncActiveLocalAttendees();
       this.persistLocal();
       this.emit('data');
       return localRows.length;
@@ -652,8 +930,17 @@ export class AttendanceStore {
 
   async resetDemoData() {
     if (this.mode !== 'local') return;
-    this.attendees = structuredClone(SAMPLE_ATTENDEES);
+    const defaultEvent = {
+      id: 'demo-event-1',
+      name: this.meta.defaultEventName || 'UBD Main Event',
+      event_date: todayIsoDate(),
+      created_at: new Date().toISOString()
+    };
+    this.events = [defaultEvent];
+    this.activeEventId = defaultEvent.id;
+    this.allLocalAttendees = SAMPLE_ATTENDEES.map((a) => ({ ...a, event_id: defaultEvent.id }));
+    this.syncActiveLocalAttendees();
     this.persistLocal();
-    this.emit('data');
+    this.emit('init');
   }
 }

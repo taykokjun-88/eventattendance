@@ -1,17 +1,27 @@
 -- ============================================================
--- Event Attendance Dashboard — Supabase Schema & Realtime Setup
+-- Event Attendance Dashboard — Multi-Event Supabase Schema
+-- Safe to run on both fresh and existing databases!
 -- Paste into Supabase Dashboard -> SQL Editor -> Run
 -- ============================================================
 
--- 1. Create attendees table
-create table if not exists public.attendees (
+-- 1. Create events table
+create table if not exists public.events (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  company text default '',
-  category text not null default 'General',
+  event_date text default '',
+  created_at timestamptz not null default now()
+);
+
+-- 2. Create attendees table (if fresh)
+create table if not exists public.attendees (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid references public.events(id) on delete cascade,
+  name text not null,
+  company text default '',       -- FICO (Faculty / Department)
+  category text not null default 'Student', -- Role: Student / UBD Staff / Public
   email text default '',
   phone text default '',
-  ticket_code text default '', -- Used as Student ID
+  ticket_code text default '',   -- Student ID (only for Student)
   seat text default '',
   notes text default '',
   checked_in boolean not null default false,
@@ -22,13 +32,18 @@ create table if not exists public.attendees (
   updated_at timestamptz not null default now()
 );
 
--- 2. Indexes for fast search and filtering
+-- 3. Safely add event_id column if upgrading from earlier schema
+alter table public.attendees
+  add column if not exists event_id uuid references public.events(id) on delete cascade;
+
+-- 4. Indexes for fast lookup
+create index if not exists idx_attendees_event_id on public.attendees (event_id);
 create index if not exists idx_attendees_checked_in on public.attendees (checked_in);
 create index if not exists idx_attendees_category on public.attendees (category);
 create index if not exists idx_attendees_ticket_code on public.attendees (ticket_code);
 create index if not exists idx_attendees_name on public.attendees (name);
 
--- 3. Auto-update updated_at timestamp
+-- 5. Auto-update updated_at timestamp
 create or replace function public.set_updated_at()
 returns trigger as $$
 begin
@@ -43,49 +58,46 @@ create trigger trg_attendees_updated_at
   for each row
   execute function public.set_updated_at();
 
--- 4. Grant table access to Supabase API roles
+-- 6. Grant table access to Supabase API roles
 grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.events to anon, authenticated;
 grant select, insert, update, delete on table public.attendees to anon, authenticated;
 
--- 5. Row Level Security (RLS)
--- By default allows authenticated staff accounts (and anon if not locked down yet).
--- To strictly require login at the database level too, remove "anon," below.
+-- 7. Row Level Security (RLS)
+alter table public.events enable row level security;
 alter table public.attendees enable row level security;
 
-drop policy if exists "Allow anon read attendees" on public.attendees;
-create policy "Allow anon read attendees"
-  on public.attendees for select
-  to anon, authenticated
-  using (true);
-
-drop policy if exists "Allow anon insert attendees" on public.attendees;
-create policy "Allow anon insert attendees"
-  on public.attendees for insert
-  to anon, authenticated
-  with check (true);
-
-drop policy if exists "Allow anon update attendees" on public.attendees;
-create policy "Allow anon update attendees"
-  on public.attendees for update
+drop policy if exists "Allow staff all events" on public.events;
+create policy "Allow staff all events"
+  on public.events for all
   to anon, authenticated
   using (true)
   with check (true);
 
+drop policy if exists "Allow anon read attendees" on public.attendees;
+drop policy if exists "Allow anon insert attendees" on public.attendees;
+drop policy if exists "Allow anon update attendees" on public.attendees;
 drop policy if exists "Allow anon delete attendees" on public.attendees;
-create policy "Allow anon delete attendees"
-  on public.attendees for delete
+drop policy if exists "Allow staff all attendees" on public.attendees;
+create policy "Allow staff all attendees"
+  on public.attendees for all
   to anon, authenticated
-  using (true);
+  using (true)
+  with check (true);
 
--- 6. Enable Supabase Realtime for multi-staff live sync
+-- 8. Enable Supabase Realtime for both tables
 do $$
 begin
   if not exists (
-    select 1
-    from pg_publication_tables
-    where pubname = 'supabase_realtime'
-      and schemaname = 'public'
-      and tablename = 'attendees'
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'events'
+  ) then
+    alter publication supabase_realtime add table public.events;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'attendees'
   ) then
     alter publication supabase_realtime add table public.attendees;
   end if;

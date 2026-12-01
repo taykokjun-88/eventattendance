@@ -409,7 +409,7 @@ button, input, select {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 175px;
+  min-width: 245px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -432,6 +432,149 @@ button, input, select {
 
 .dropdown-item:hover {
   background: var(--bg);
+}
+
+.app-brand-label {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.btn-emerald {
+  background: var(--emerald);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(5, 150, 105, 0.22);
+}
+
+.btn-emerald:hover:not(:disabled) {
+  background: #047857;
+}
+
+.dropdown-sub {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Prominent Active Event Banner */
+.event-banner {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+
+.event-banner-left {
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
+.event-banner-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #93c5fd;
+  text-transform: uppercase;
+}
+
+.event-banner-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.event-banner-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: #ffffff;
+}
+
+.event-date-pill {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #e0f2fe;
+}
+
+.migration-notice {
+  margin-top: 8px;
+  font-size: 12.5px;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fef3c7;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.migration-notice code {
+  background: rgba(0, 0, 0, 0.28);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.event-banner-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.event-switcher {
+  height: 40px;
+  max-width: 240px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.event-switcher option {
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.btn-banner-ghost {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.btn-banner-ghost:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.btn-banner-primary {
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1e3a8a;
+  font-weight: 700;
+}
+
+.btn-banner-primary:hover {
+  background: #eff6ff;
 }
 
 /* ==================== Main Layout ==================== */
@@ -1115,6 +1258,7 @@ mark.hl {
 .form-group input[type="email"],
 .form-group input[type="url"],
 .form-group input[type="password"],
+.form-group input[type="date"],
 .form-group .form-select {
   height: 42px;
   padding: 0 12px;

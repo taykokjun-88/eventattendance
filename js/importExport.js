@@ -207,18 +207,38 @@ function formatDateTime(iso) {
   }
 }
 
-function buildExportRows(attendees) {
-  return attendees.map((a) => ({
-    Name: a.name || '',
-    Role: a.category || 'Student',
-    'Student ID': a.ticket_code || '',
-    FICO: a.company || '',
-    Status: a.checked_in ? 'Checked In' : 'Not Checked In',
-    'Check-in Time': formatDateTime(a.checked_in_at),
-    'Checked In By': a.checked_in_by || '',
-    'Walk-in': a.is_walk_in ? 'Yes' : 'No',
-    Notes: a.notes || ''
-  }));
+function buildAttendeeSheetRows(list, groupLabel = null) {
+  return list.map((a, idx) => {
+    const row = {
+      No: idx + 1,
+      Name: a.name || '',
+      Role: a.category || (a.ticket_code ? 'Student' : 'Public'),
+      'Student ID': a.ticket_code || '',
+      FICO: a.company || '',
+      Status: a.checked_in ? 'Checked In' : 'Not Checked In',
+      Registration: a.is_walk_in ? 'Walk-in' : 'Pre-Registered',
+      'Check-in Time': formatDateTime(a.checked_in_at),
+      'Checked In By': a.checked_in_by || '',
+      Notes: a.notes || ''
+    };
+    if (groupLabel) {
+      return { Section: groupLabel, ...row };
+    }
+    return row;
+  });
+}
+
+function splitAttendanceGroups(attendees) {
+  const checkedPreReg = attendees
+    .filter((a) => a.checked_in && !a.is_walk_in)
+    .sort((a, b) => Date.parse(a.checked_in_at || 0) - Date.parse(b.checked_in_at || 0));
+  const checkedWalkIn = attendees
+    .filter((a) => a.checked_in && a.is_walk_in)
+    .sort((a, b) => Date.parse(a.checked_in_at || 0) - Date.parse(b.checked_in_at || 0));
+  const notCheckedIn = attendees
+    .filter((a) => !a.checked_in)
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'en'));
+  return { checkedPreReg, checkedWalkIn, notCheckedIn };
 }
 
 function triggerDownload(blob, filename) {
@@ -239,8 +259,16 @@ function getDateStamp() {
 }
 
 export function exportToCsv(attendees, eventName = 'attendance') {
-  const rows = buildExportRows(attendees);
-  const headers = Object.keys(rows[0] || { 'Student ID': '', Name: '', Status: '' });
+  const { checkedPreReg, checkedWalkIn, notCheckedIn } = splitAttendanceGroups(attendees);
+  const rows = [
+    ...buildAttendeeSheetRows(checkedPreReg, 'Checked In (Pre-Registered)'),
+    ...buildAttendeeSheetRows(checkedWalkIn, 'Checked In (Walk-in)'),
+    ...buildAttendeeSheetRows(notCheckedIn, 'Not Checked In')
+  ];
+  const headers = [
+    'Section', 'No', 'Name', 'Role', 'Student ID', 'FICO',
+    'Status', 'Registration', 'Check-in Time', 'Checked In By', 'Notes'
+  ];
   const escapeCsv = (val) => {
     const str = String(val ?? '');
     if (/[",\r\n]/.test(str)) {
@@ -253,26 +281,97 @@ export function exportToCsv(attendees, eventName = 'attendance') {
     ...rows.map((r) => headers.map((h) => escapeCsv(r[h])).join(','))
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-  const safeName = eventName.replace(/[^\w-]+/g, '_').slice(0, 32) || 'attendance';
-  triggerDownload(blob, `${safeName}_report_${getDateStamp()}.csv`);
+  const safeName = eventName.replace(/[^\w-]+/g, '_').slice(0, 36) || 'attendance';
+  triggerDownload(blob, `${safeName}_Attendance_${getDateStamp()}.csv`);
 }
 
-export function exportToExcel(attendees, eventName = 'attendance') {
+export function exportToExcel(attendees, eventName = 'attendance', eventDate = '') {
   if (!window.XLSX) {
     exportToCsv(attendees, eventName);
     return;
   }
-  const rows = buildExportRows(attendees);
-  const ws = window.XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [
-    { wch: 16 }, { wch: 22 }, { wch: 24 }, { wch: 15 },
-    { wch: 14 }, { wch: 20 }, { wch: 16 }, { wch: 10 },
-    { wch: 12 }, { wch: 16 }, { wch: 24 }, { wch: 26 }
+
+  const { checkedPreReg, checkedWalkIn, notCheckedIn } = splitAttendanceGroups(attendees);
+  const totalPreReg = checkedPreReg.length + notCheckedIn.length;
+  const totalCheckedIn = checkedPreReg.length + checkedWalkIn.length;
+  const preRegRate = totalPreReg > 0 ? `${Math.round((checkedPreReg.length / totalPreReg) * 100)}%` : '0%';
+
+  // Build Role & FICO breakdown for Summary sheet
+  const roleStats = new Map([
+    ['Student', { checked: 0, walkin: 0, absent: 0 }],
+    ['UBD Staff', { checked: 0, walkin: 0, absent: 0 }],
+    ['Public', { checked: 0, walkin: 0, absent: 0 }]
+  ]);
+  const ficoStats = new Map();
+
+  for (const a of attendees) {
+    const role = a.category || (a.ticket_code ? 'Student' : 'Public');
+    if (!roleStats.has(role)) roleStats.set(role, { checked: 0, walkin: 0, absent: 0 });
+    const rs = roleStats.get(role);
+    if (a.checked_in && a.is_walk_in) rs.walkin++;
+    else if (a.checked_in) rs.checked++;
+    else rs.absent++;
+
+    const fico = (a.company || '').trim() || '(No FICO)';
+    if (!ficoStats.has(fico)) ficoStats.set(fico, { checked: 0, walkin: 0, absent: 0 });
+    const fs = ficoStats.get(fico);
+    if (a.checked_in && a.is_walk_in) fs.walkin++;
+    else if (a.checked_in) fs.checked++;
+    else fs.absent++;
+  }
+
+  const summaryMatrix = [
+    ['Event Attendance Summary Report'],
+    ['Event Name', eventName],
+    ['Event Date', eventDate || '-'],
+    ['Exported At', formatDateTime(new Date().toISOString())],
+    [],
+    ['Category', 'Count'],
+    ['Checked In (Pre-Registered)', checkedPreReg.length],
+    ['Checked In (Walk-in)', checkedWalkIn.length],
+    ['Total Checked In', totalCheckedIn],
+    ['Not Checked In (Pre-Registered)', notCheckedIn.length],
+    ['Total Pre-Registered', totalPreReg],
+    ['Pre-Registered Attendance Rate', preRegRate],
+    [],
+    ['Breakdown by Role', 'Checked In (Pre-Reg)', 'Checked In (Walk-in)', 'Not Checked In', 'Total Checked In'],
+    ...[...roleStats.entries()].map(([role, s]) => [role, s.checked, s.walkin, s.absent, s.checked + s.walkin]),
+    [],
+    ['Breakdown by FICO', 'Checked In (Pre-Reg)', 'Checked In (Walk-in)', 'Not Checked In', 'Total Checked In'],
+    ...[...ficoStats.entries()].map(([fico, s]) => [fico, s.checked, s.walkin, s.absent, s.checked + s.walkin])
   ];
+
   const wb = window.XLSX.utils.book_new();
-  window.XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
-  const safeName = eventName.replace(/[^\w-]+/g, '_').slice(0, 32) || 'attendance';
-  window.XLSX.writeFile(wb, `${safeName}_report_${getDateStamp()}.xlsx`);
+
+  // Sheet 1: Summary
+  const wsSummary = window.XLSX.utils.aoa_to_sheet(summaryMatrix);
+  wsSummary['!cols'] = [{ wch: 32 }, { wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 18 }];
+  window.XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
+
+  const attendeeCols = [
+    { wch: 6 }, { wch: 24 }, { wch: 13 }, { wch: 15 }, { wch: 18 },
+    { wch: 14 }, { wch: 16 }, { wch: 20 }, { wch: 15 }, { wch: 26 }
+  ];
+  const emptyHeaders = ['No', 'Name', 'Role', 'Student ID', 'FICO', 'Status', 'Registration', 'Check-in Time', 'Checked In By', 'Notes'];
+
+  const addAttendeeSheet = (list, sheetName) => {
+    const rows = buildAttendeeSheetRows(list);
+    const ws = rows.length
+      ? window.XLSX.utils.json_to_sheet(rows)
+      : window.XLSX.utils.aoa_to_sheet([emptyHeaders]);
+    ws['!cols'] = attendeeCols;
+    window.XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  };
+
+  // Sheet 2: Checked In (Pre-Registered)
+  addAttendeeSheet(checkedPreReg, 'Checked In (Pre-Reg)');
+  // Sheet 3: Checked In (Walk-in)
+  addAttendeeSheet(checkedWalkIn, 'Checked In (Walk-in)');
+  // Sheet 4: Not Checked In
+  addAttendeeSheet(notCheckedIn, 'Not Checked In');
+
+  const safeName = eventName.replace(/[^\w-]+/g, '_').slice(0, 36) || 'attendance';
+  window.XLSX.writeFile(wb, `${safeName}_Attendance_${getDateStamp()}.xlsx`);
 }
 
 export function downloadTemplateCsv() {
