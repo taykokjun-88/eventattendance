@@ -879,8 +879,8 @@ export class AttendanceStore {
     const cleaned = rows
       .filter((r) => r && (String(r.name || '').trim() || String(r.ticket_code || '').trim()))
       .map((r) => {
-        const role = String(r.category || 'Student').trim() || 'Student';
-        const studentId = role === 'Student' ? String(r.ticket_code || '').trim() : '';
+        const studentId = String(r.ticket_code || '').trim();
+        const role = studentId ? 'Student' : (String(r.category || 'Public').trim() || 'Public');
         let email = String(r.email || '').trim();
         if (role === 'Student' && studentId && !email) {
           email = `${studentId.toLowerCase()}@ubd.edu.bn`;

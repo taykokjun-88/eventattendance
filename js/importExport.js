@@ -95,6 +95,11 @@ function looksLikeStudentId(idText) {
 }
 
 function autoClassifyRole(rawRole, studentId, fico) {
+  // Rule: If a valid Student ID is present, role is ALWAYS Student
+  if (cleanValue(studentId)) {
+    return 'Student';
+  }
+
   const s = cleanValue(rawRole).toLowerCase();
   if (s) {
     if (
@@ -119,8 +124,6 @@ function autoClassifyRole(rawRole, studentId, fico) {
     }
   }
 
-  // Automatic inference when Role column is empty or missing
-  if (looksLikeStudentId(studentId)) return 'Student';
   if (looksLikeUbdFico(fico)) return 'UBD Staff';
   return 'Public';
 }
