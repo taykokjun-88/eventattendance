@@ -1,15 +1,32 @@
-// CSV & Excel (.xlsx / .xls) import/export with bilingual auto-mapping
+// CSV & Excel (.xlsx / .xls) import/export with Student ID priority auto-mapping
 
 const COLUMN_ALIASES = {
-  name: ['name', 'full name', 'fullname', 'guest', 'attendee', '姓名', '名字', '参会人', '嘉宾', '人员'],
-  company: ['company', 'organization', 'org', 'department', 'dept', 'affiliation', '公司', '单位', '机构', '部门', '组织'],
-  category: ['category', 'ticket', 'ticket type', 'type', 'group', 'role', 'tag', 'tier', '票种', '分类', '分组', '标签', '身份', '类别'],
-  phone: ['phone', 'mobile', 'tel', 'telephone', 'cell', 'contact', '手机', '手机号', '电话', '联系电话', '联系方式'],
+  ticket_code: [
+    'student id', 'student_id', 'studentid', 'matric', 'matric no', 'matric number',
+    'id number', 'id no', 'id', 'ticket_code', 'ticket code', 'code', 'badge', 'reg id',
+    '学号', '学生证号', '编号', '票号', '签到码'
+  ],
+  name: [
+    'name', 'full name', 'fullname', 'student name', 'attendee', 'guest',
+    '姓名', '名字', '参会人', '学生姓名'
+  ],
+  company: [
+    'faculty', 'department', 'dept', 'major', 'programme', 'program', 'class', 'course',
+    'company', 'organization', 'org', 'school', 'affiliation',
+    '学院', '系别', '专业', '班级', '公司', '单位', '部门'
+  ],
+  category: [
+    'category', 'ticket', 'ticket type', 'type', 'group', 'role', 'tag', 'tier', 'batch',
+    '票种', '分类', '分组', '标签', '身份', '类别'
+  ],
+  phone: [
+    'phone', 'mobile', 'tel', 'telephone', 'cell', 'contact', 'hp', 'whatsapp',
+    '手机', '手机号', '电话', '联系电话', '联系方式'
+  ],
   email: ['email', 'e-mail', 'mail', '邮箱', '电子邮箱', '邮件'],
-  ticket_code: ['ticket_code', 'ticket code', 'code', 'badge', 'id', 'pass', '编号', '票号', '签到码', '工号'],
-  seat: ['seat', 'table', 'seat number', 'table number', '座位', '座位号', '桌号', '席位'],
-  notes: ['notes', 'note', 'remark', 'remarks', 'comment', 'memo', '备注', '说明', '特殊需求'],
-  checked_in: ['checked_in', 'checked in', 'status', 'attended', 'check-in', '签到', '签到状态', '状态', '已签到']
+  seat: ['seat', 'table', 'seat number', 'table number', 'hall', 'room', '座位', '座位号', '桌号'],
+  notes: ['notes', 'note', 'remark', 'remarks', 'comment', 'memo', 'dietary', '备注', '说明'],
+  checked_in: ['checked_in', 'checked in', 'status', 'attended', 'check-in', 'attendance', '签到', '状态', '已签到']
 };
 
 function normalizeHeader(h) {
@@ -23,8 +40,15 @@ function normalizeHeader(h) {
 function mapHeaderToField(header) {
   const norm = normalizeHeader(header);
   if (!norm) return null;
+  // Exact alias match first for accuracy (e.g., "id" vs "student id")
   for (const [field, aliases] of Object.entries(COLUMN_ALIASES)) {
-    if (aliases.some((a) => norm === a || norm.includes(a))) {
+    if (aliases.some((a) => norm === a)) {
+      return field;
+    }
+  }
+  // Substring fallback
+  for (const [field, aliases] of Object.entries(COLUMN_ALIASES)) {
+    if (aliases.some((a) => a.length > 2 && norm.includes(a))) {
       return field;
     }
   }
@@ -34,10 +58,10 @@ function mapHeaderToField(header) {
 function parseBool(val) {
   if (typeof val === 'boolean') return val;
   const s = String(val || '').trim().toLowerCase();
-  return ['true', '1', 'yes', 'y', 'checked', 'checked in', 'attended', '是', '已签到', '已到', '✓', '✔'].includes(s);
+  return ['true', '1', 'yes', 'y', 'checked', 'checked in', 'attended', 'present', '是', '已签到', '✓', '✔'].includes(s);
 }
 
-// RFC-4180 compliant CSV parser fallback
+// RFC-4180 compliant CSV parser
 function parseCsvText(text) {
   const rows = [];
   let row = [];
@@ -89,15 +113,16 @@ function parseCsvText(text) {
 
 function rawTableToAttendees(matrix) {
   if (!matrix || matrix.length < 2) {
-    throw new Error('文件中没有检测到有效的数据行（需要包含表头和至少一行数据）');
+    throw new Error('No valid data rows found (file must include a header row and at least one attendee).');
   }
 
   const headers = matrix[0].map((h) => String(h || '').trim());
   const mapping = headers.map((h) => mapHeaderToField(h));
 
-  // If no 'name' column detected, fallback to first column
+  // If no 'name' column detected, fallback to first unmapped column (or column 0)
   if (!mapping.includes('name')) {
-    mapping[0] = 'name';
+    const firstUnmapped = mapping.findIndex((m) => m === null);
+    mapping[firstUnmapped >= 0 ? firstUnmapped : 0] = 'name';
   }
 
   const attendees = [];
@@ -106,12 +131,12 @@ function rawTableToAttendees(matrix) {
     if (!cols || cols.every((c) => String(c ?? '').trim() === '')) continue;
 
     const record = {
+      ticket_code: '',
       name: '',
       company: '',
-      category: 'General',
+      category: 'Pre-Registered',
       phone: '',
       email: '',
-      ticket_code: '',
       seat: '',
       notes: '',
       checked_in: false,
@@ -131,16 +156,13 @@ function rawTableToAttendees(matrix) {
       }
     }
 
-    if (record.name) {
+    if (record.name || record.ticket_code) {
+      if (!record.name) record.name = record.ticket_code;
       attendees.push(record);
     }
   }
 
-  return {
-    headers,
-    mapping,
-    attendees
-  };
+  return { headers, mapping, attendees };
 }
 
 export async function parseAttendeeFile(file) {
@@ -156,7 +178,7 @@ export async function parseAttendeeFile(file) {
   }
 
   if (ext === 'xlsx' || ext === 'xls') {
-    throw new Error('Excel 解析组件未加载，请检查网络或先将文件另存为 CSV 格式导入');
+    throw new Error('Excel parser failed to load. Check your connection or save the file as CSV.');
   }
 
   const text = await file.text();
@@ -177,18 +199,18 @@ function formatDateTime(iso) {
 
 function buildExportRows(attendees) {
   return attendees.map((a) => ({
-    姓名: a.name || '',
-    公司部门: a.company || '',
-    分组票种: a.category || 'General',
-    签到状态: a.checked_in ? '已签到' : '未签到',
-    签到时间: formatDateTime(a.checked_in_at),
-    点名人员: a.checked_in_by || '',
-    是否现场报名: a.is_walk_in ? '是' : '否',
-    票号编号: a.ticket_code || '',
-    座位桌号: a.seat || '',
-    手机号: a.phone || '',
-    邮箱: a.email || '',
-    备注: a.notes || ''
+    'Student ID': a.ticket_code || '',
+    Name: a.name || '',
+    'Department / Program': a.company || '',
+    Category: a.category || 'Pre-Registered',
+    Status: a.checked_in ? 'Checked In' : 'Not Checked In',
+    'Check-in Time': formatDateTime(a.checked_in_at),
+    'Checked In By': a.checked_in_by || '',
+    'Walk-in': a.is_walk_in ? 'Yes' : 'No',
+    Seat: a.seat || '',
+    Phone: a.phone || '',
+    Email: a.email || '',
+    Notes: a.notes || ''
   }));
 }
 
@@ -211,7 +233,7 @@ function getDateStamp() {
 
 export function exportToCsv(attendees, eventName = 'attendance') {
   const rows = buildExportRows(attendees);
-  const headers = Object.keys(rows[0] || { 姓名: '', 签到状态: '' });
+  const headers = Object.keys(rows[0] || { 'Student ID': '', Name: '', Status: '' });
   const escapeCsv = (val) => {
     const str = String(val ?? '');
     if (/[",\r\n]/.test(str)) {
@@ -224,8 +246,8 @@ export function exportToCsv(attendees, eventName = 'attendance') {
     ...rows.map((r) => headers.map((h) => escapeCsv(r[h])).join(','))
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-  const safeName = eventName.replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 32) || 'attendance';
-  triggerDownload(blob, `${safeName}_签到报告_${getDateStamp()}.csv`);
+  const safeName = eventName.replace(/[^\w-]+/g, '_').slice(0, 32) || 'attendance';
+  triggerDownload(blob, `${safeName}_report_${getDateStamp()}.csv`);
 }
 
 export function exportToExcel(attendees, eventName = 'attendance') {
@@ -236,24 +258,24 @@ export function exportToExcel(attendees, eventName = 'attendance') {
   const rows = buildExportRows(attendees);
   const ws = window.XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [
-    { wch: 18 }, { wch: 22 }, { wch: 12 }, { wch: 10 },
-    { wch: 20 }, { wch: 14 }, { wch: 12 }, { wch: 12 },
-    { wch: 10 }, { wch: 16 }, { wch: 24 }, { wch: 28 }
+    { wch: 16 }, { wch: 22 }, { wch: 24 }, { wch: 15 },
+    { wch: 14 }, { wch: 20 }, { wch: 16 }, { wch: 10 },
+    { wch: 12 }, { wch: 16 }, { wch: 24 }, { wch: 26 }
   ];
   const wb = window.XLSX.utils.book_new();
-  window.XLSX.utils.book_append_sheet(wb, ws, '签到名单');
-  const safeName = eventName.replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 32) || 'attendance';
-  window.XLSX.writeFile(wb, `${safeName}_签到报告_${getDateStamp()}.xlsx`);
+  window.XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
+  const safeName = eventName.replace(/[^\w-]+/g, '_').slice(0, 32) || 'attendance';
+  window.XLSX.writeFile(wb, `${safeName}_report_${getDateStamp()}.xlsx`);
 }
 
 export function downloadTemplateCsv() {
-  const headers = ['姓名', '公司', '票种', '手机号', '邮箱', '编号', '座位', '备注'];
+  const headers = ['Student ID', 'Name', 'Department', 'Category', 'Phone', 'Email', 'Seat', 'Notes'];
   const sample = [
-    ['张小明', '星云科技', 'VIP', '138-0013-0001', 'xiaoming@example.com', 'VIP-001', 'A-01', '需领取嘉宾证'],
-    ['Emily Chen', 'Apex Labs', 'General', '139-0013-0002', 'emily@example.com', 'GEN-002', 'B-10', ''],
-    ['李华', '清风传媒', 'Media', '137-0013-0003', 'lihua@example.com', 'MED-003', 'Media-01', '携带相机']
+    ['S2026101', 'Marcus Lin', 'Computer Science', 'Pre-Registered', '012-345-6701', 'marcus@university.edu', 'A-01', 'Vegetarian'],
+    ['S2026102', 'Sarah Chen', 'Business Analytics', 'VIP', '012-345-6702', 'sarah@university.edu', 'A-02', ''],
+    ['S2026103', 'David Tan', 'Software Engineering', 'Pre-Registered', '012-345-6703', 'david@university.edu', 'B-10', '']
   ];
   const lines = [headers.join(','), ...sample.map((r) => r.join(','))];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-  triggerDownload(blob, '参会名单导入模板.csv');
+  triggerDownload(blob, 'attendance_template.csv');
 }

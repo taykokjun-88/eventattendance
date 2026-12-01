@@ -1,9 +1,9 @@
 :root {
-  --bg: #f6f8fb;
+  --bg: #f4f6fa;
   --surface: #ffffff;
   --surface-subtle: #f8fafc;
   --border: #e5e9f0;
-  --border-strong: #d0d7e2;
+  --border-strong: #cbd5e1;
   --text: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
@@ -41,7 +41,7 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -65,12 +65,111 @@ button, input, select {
   white-space: nowrap;
 }
 
-/* Topbar */
+/* ==================== Login Screen ==================== */
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: radial-gradient(circle at top, #e0ecff 0%, #f4f6fa 55%);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 32px 28px 26px;
+  box-shadow: var(--shadow-lg);
+}
+
+.login-brand {
+  text-align: center;
+}
+
+.brand-logo-lg {
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  margin: 0 auto 14px;
+}
+
+.login-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.login-subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.login-status-row {
+  display: flex;
+  justify-content: center;
+  margin: 16px 0 18px;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.btn-lg-full {
+  width: 100%;
+  height: 46px;
+  font-size: 15px;
+  margin-top: 4px;
+}
+
+.login-footer {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.login-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.login-hint code {
+  background: var(--bg);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.link-btn {
+  background: transparent;
+  border: none;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+/* ==================== Topbar ==================== */
 .topbar {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
@@ -154,13 +253,13 @@ button, input, select {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: transform 0.12s ease, opacity 0.12s ease;
+  transition: opacity 0.12s ease;
 }
 
 .sync-pill:hover {
@@ -208,18 +307,12 @@ button, input, select {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 999px;
   font-size: 12px;
   color: var(--text-secondary);
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  cursor: pointer;
-}
-
-.staff-chip:hover {
-  border-color: var(--border-strong);
-  color: var(--text);
 }
 
 .topbar-actions {
@@ -229,7 +322,7 @@ button, input, select {
   flex-shrink: 0;
 }
 
-/* Buttons */
+/* ==================== Buttons ==================== */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -316,7 +409,7 @@ button, input, select {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 170px;
+  min-width: 175px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -341,7 +434,7 @@ button, input, select {
   background: var(--bg);
 }
 
-/* Main Layout */
+/* ==================== Main Layout ==================== */
 .main-container {
   max-width: 1220px;
   margin: 0 auto;
@@ -439,7 +532,7 @@ button, input, select {
   font-variant-numeric: tabular-nums;
 }
 
-/* Toolbar */
+/* ==================== Search & Filter Toolbar ==================== */
 .toolbar-card {
   position: sticky;
   top: 66px;
@@ -463,27 +556,28 @@ button, input, select {
 
 .search-box {
   position: relative;
-  flex: 1 1 320px;
+  flex: 1 1 340px;
   display: flex;
   align-items: center;
 }
 
 .search-icon {
   position: absolute;
-  left: 14px;
-  color: var(--text-muted);
+  left: 16px;
+  color: var(--primary);
   pointer-events: none;
 }
 
 #searchInput {
   width: 100%;
-  height: 44px;
-  padding: 0 40px 0 42px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 12px;
+  height: 50px;
+  padding: 0 44px 0 46px;
+  border: 2px solid var(--border-strong);
+  border-radius: 14px;
   background: var(--surface-subtle);
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 500;
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
 
@@ -491,14 +585,14 @@ button, input, select {
   outline: none;
   background: var(--surface);
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
 }
 
 .clear-search {
   position: absolute;
-  right: 10px;
-  width: 28px;
-  height: 28px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   border: none;
   background: #e2e8f0;
@@ -532,7 +626,7 @@ button, input, select {
 .seg-btn {
   border: none;
   background: transparent;
-  padding: 6px 12px;
+  padding: 7px 12px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
@@ -566,7 +660,7 @@ button, input, select {
 }
 
 .sort-select {
-  height: 38px;
+  height: 40px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -623,7 +717,7 @@ button, input, select {
   font-variant-numeric: tabular-nums;
 }
 
-/* Attendee List Card */
+/* ==================== Attendee List ==================== */
 .list-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -661,10 +755,10 @@ button, input, select {
 
 .attendee-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.9fr) auto;
   align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
+  gap: 16px;
+  padding: 16px 20px;
   border-bottom: 1px solid var(--border);
   transition: background-color 0.12s ease;
 }
@@ -678,11 +772,11 @@ button, input, select {
 }
 
 .attendee-row.is-checked {
-  background: #f6fef9;
+  background: #f3fdf7;
 }
 
 .attendee-row.is-checked:hover {
-  background: #eefcf4;
+  background: #e9fbf0;
 }
 
 .attendee-primary {
@@ -692,12 +786,24 @@ button, input, select {
 .name-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   flex-wrap: wrap;
 }
 
+.student-id-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 3px 10px;
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  letter-spacing: 0.02em;
+}
+
 .attendee-name {
-  font-size: 15.5px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text);
 }
@@ -705,11 +811,10 @@ button, input, select {
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.01em;
 }
 
 .badge-vip { background: #fef3c7; color: #b45309; }
@@ -717,12 +822,12 @@ button, input, select {
 .badge-media { background: #e0f2fe; color: #0369a1; }
 .badge-staff { background: #f1f5f9; color: #334155; }
 .badge-walkin { background: #ffe4e6; color: #be123c; }
-.badge-general { background: #eff6ff; color: #1d4ed8; }
+.badge-general { background: #f1f5f9; color: #334155; }
 .badge-custom { background: #f3e8ff; color: #7e22ce; }
 
 .walkin-tag {
   font-size: 11px;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 5px;
   background: #fff1f2;
   color: #e11d48;
@@ -733,10 +838,10 @@ button, input, select {
 .meta-line {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-top: 3px;
-  font-size: 13px;
+  margin-top: 5px;
+  font-size: 13.5px;
   color: var(--text-secondary);
 }
 
@@ -746,23 +851,13 @@ button, input, select {
   gap: 4px;
 }
 
-.code-pill {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  padding: 1px 6px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--text-secondary);
-}
-
 .notes-line {
-  margin-top: 4px;
+  margin-top: 5px;
   font-size: 12.5px;
   color: #b45309;
   background: #fffbeb;
   display: inline-block;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 6px;
   border: 1px solid #fef3c7;
 }
@@ -771,14 +866,14 @@ button, input, select {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 12.5px;
+  gap: 4px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
 .checkin-stamp {
   color: var(--emerald);
-  font-weight: 500;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -787,63 +882,65 @@ button, input, select {
 .attendee-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
+/* Prominent, High-Contrast Easy-to-Tap Check-In Button */
 .btn-checkin {
-  min-width: 116px;
-  height: 44px;
-  padding: 0 16px;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 700;
+  min-width: 152px;
+  height: 52px;
+  padding: 0 22px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  transition: all 0.14s ease;
+  gap: 8px;
+  transition: transform 0.1s ease, background-color 0.14s ease, box-shadow 0.14s ease;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 .btn-checkin.unchecked {
-  background: var(--surface);
-  color: var(--primary);
-  border: 1.5px solid #93c5fd;
-  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
+  background: #2563eb;
+  color: #ffffff;
+  border: 2px solid #2563eb;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.32);
 }
 
 .btn-checkin.unchecked:hover {
-  background: var(--primary);
-  color: #fff;
-  border-color: var(--primary);
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.38);
 }
 
 .btn-checkin.unchecked:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .btn-checkin.checked {
-  background: var(--emerald-bright);
-  color: #fff;
-  border: 1.5px solid var(--emerald-bright);
-  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.25);
+  background: #10b981;
+  color: #ffffff;
+  border: 2px solid #10b981;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
 }
 
 .btn-checkin.checked:hover {
-  background: var(--emerald);
-  border-color: var(--emerald);
+  background: #059669;
+  border-color: #059669;
 }
 
 .btn-checkin.checked:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .row-edit-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
@@ -862,7 +959,7 @@ button, input, select {
 mark.hl {
   background: #fef08a;
   color: inherit;
-  padding: 0 1px;
+  padding: 0 2px;
   border-radius: 3px;
 }
 
@@ -894,7 +991,7 @@ mark.hl {
   flex-wrap: wrap;
 }
 
-/* Modals */
+/* ==================== Modals ==================== */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1003,10 +1100,10 @@ mark.hl {
 .form-group input[type="email"],
 .form-group input[type="url"],
 .form-group input[type="password"] {
-  height: 40px;
+  height: 42px;
   padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 9px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text);
 }
@@ -1151,7 +1248,7 @@ mark.hl {
 
 /* Alerts & Settings */
 .alert-error {
-  margin-top: 12px;
+  margin-top: 8px;
   padding: 10px 12px;
   border-radius: 9px;
   background: var(--danger-soft);
@@ -1161,7 +1258,7 @@ mark.hl {
 }
 
 .alert-info {
-  margin-top: 12px;
+  margin-top: 8px;
   padding: 10px 12px;
   border-radius: 9px;
   background: var(--emerald-soft);
@@ -1305,13 +1402,13 @@ mark.hl {
   pointer-events: auto;
   background: #0f172a;
   color: #fff;
-  padding: 11px 16px;
+  padding: 12px 18px;
   border-radius: 12px;
   box-shadow: var(--shadow-lg);
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   animation: toastIn 0.18s ease-out;
 }
@@ -1321,7 +1418,7 @@ mark.hl {
   border: none;
   color: #93c5fd;
   font-weight: 700;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 7px;
   cursor: pointer;
 }
@@ -1336,7 +1433,7 @@ mark.hl {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Responsive (Tablet & Mobile Registration Staff) */
+/* Responsive */
 @media (max-width: 900px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1371,14 +1468,14 @@ mark.hl {
     grid-template-columns: 1fr;
   }
   .attendee-row {
-    padding: 13px 14px;
+    padding: 14px;
     gap: 10px;
   }
   .btn-checkin {
-    min-width: 94px;
-    height: 42px;
-    padding: 0 12px;
-    font-size: 13.5px;
+    min-width: 118px;
+    height: 48px;
+    padding: 0 14px;
+    font-size: 14.5px;
   }
   .stat-value {
     font-size: 24px;

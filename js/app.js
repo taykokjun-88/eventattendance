@@ -10,7 +10,7 @@ const SCHEMA_SQL_SNIPPET = `create table if not exists public.attendees (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   company text default '',
-  category text not null default 'General',
+  category text not null default 'Pre-Registered',
   email text default '',
   phone text default '',
   ticket_code text default '',
@@ -24,8 +24,11 @@ const SCHEMA_SQL_SNIPPET = `create table if not exists public.attendees (
   updated_at timestamptz not null default now()
 );
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.attendees to anon, authenticated;
+
 alter table public.attendees enable row level security;
-create policy "Allow anon all" on public.attendees
+create policy "Allow staff all" on public.attendees
   for all to anon, authenticated using (true) with check (true);
 
 alter publication supabase_realtime add table public.attendees;`;
@@ -40,17 +43,33 @@ const uiState = {
   pendingImportRows: []
 };
 
-// DOM Elements
 const $ = (id) => document.getElementById(id);
 
 const els = {
+  // Views
+  loginView: $('loginView'),
+  dashboardView: $('dashboardView'),
+
+  // Login screen
+  loginSyncBadge: $('loginSyncBadge'),
+  loginSyncText: $('loginSyncText'),
+  loginForm: $('loginForm'),
+  loginEmail: $('loginEmail'),
+  loginPassword: $('loginPassword'),
+  loginError: $('loginError'),
+  btnLoginSubmit: $('btnLoginSubmit'),
+  loginDemoHint: $('loginDemoHint'),
+  btnLoginSettings: $('btnLoginSettings'),
+
+  // Topbar
   eventTitle: $('eventTitle'),
   editTitleBtn: $('editTitleBtn'),
   syncStatusBadge: $('syncStatusBadge'),
   syncStatusText: $('syncStatusText'),
-  staffChipBtn: $('staffChipBtn'),
   staffNameDisplay: $('staffNameDisplay'),
+  btnSignOut: $('btnSignOut'),
 
+  // Stats
   statTotal: $('statTotal'),
   statWalkInSub: $('statWalkInSub'),
   statChecked: $('statChecked'),
@@ -60,6 +79,7 @@ const els = {
   progressFill: $('progressFill'),
   categoryMiniStats: $('categoryMiniStats'),
 
+  // Toolbar
   searchInput: $('searchInput'),
   clearSearchBtn: $('clearSearchBtn'),
   sortSelect: $('sortSelect'),
@@ -68,6 +88,7 @@ const els = {
   tabCountChecked: $('tabCountChecked'),
   categoryFilterBar: $('categoryFilterBar'),
 
+  // List
   listSummary: $('listSummary'),
   attendeeList: $('attendeeList'),
   emptyState: $('emptyState'),
@@ -76,6 +97,7 @@ const els = {
   emptyClearBtn: $('emptyClearBtn'),
   emptyWalkInBtn: $('emptyWalkInBtn'),
 
+  // Actions
   btnWalkIn: $('btnWalkIn'),
   btnImport: $('btnImport'),
   btnExportMenu: $('btnExportMenu'),
@@ -89,12 +111,12 @@ const els = {
   attendeeModalTitle: $('attendeeModalTitle'),
   attendeeForm: $('attendeeForm'),
   fieldId: $('fieldId'),
+  fieldTicketCode: $('fieldTicketCode'),
   fieldName: $('fieldName'),
-  fieldCategory: $('fieldCategory'),
   fieldCompany: $('fieldCompany'),
+  fieldCategory: $('fieldCategory'),
   fieldPhone: $('fieldPhone'),
   fieldEmail: $('fieldEmail'),
-  fieldTicketCode: $('fieldTicketCode'),
   fieldSeat: $('fieldSeat'),
   fieldNotes: $('fieldNotes'),
   fieldCheckInNow: $('fieldCheckInNow'),
@@ -129,7 +151,7 @@ const els = {
   toastContainer: $('toastContainer')
 };
 
-// Subtle Web Audio chime for fast eyes-free check-in confirmation
+// Subtle Web Audio chime for check-in confirmation
 let audioCtx = null;
 function playCheckInSound(checked) {
   if (!store.meta.soundEnabled) return;
@@ -157,7 +179,7 @@ function playCheckInSound(checked) {
     osc.start(now);
     osc.stop(now + 0.17);
   } catch {
-    // ignore audio autoplay restrictions
+    // ignore
   }
 }
 
@@ -184,11 +206,11 @@ function highlightMatch(text, query) {
 function getCategoryBadgeClass(cat) {
   const norm = String(cat || '').toLowerCase();
   if (norm.includes('vip')) return 'badge-vip';
-  if (norm.includes('speak') || norm.includes('嘉宾') || norm.includes('讲者')) return 'badge-speaker';
-  if (norm.includes('media') || norm.includes('媒体')) return 'badge-media';
-  if (norm.includes('staff') || norm.includes('工作')) return 'badge-staff';
-  if (norm.includes('walk') || norm.includes('现场')) return 'badge-walkin';
-  if (norm.includes('general') || norm.includes('普通') || norm.includes('标准')) return 'badge-general';
+  if (norm.includes('speak')) return 'badge-speaker';
+  if (norm.includes('media')) return 'badge-media';
+  if (norm.includes('staff')) return 'badge-staff';
+  if (norm.includes('walk')) return 'badge-walkin';
+  if (norm.includes('pre') || norm.includes('general')) return 'badge-general';
   return 'badge-custom';
 }
 
@@ -221,33 +243,30 @@ function showToast(message, options = {}) {
     toast.appendChild(btn);
   }
 
-  // Keep at most 2 toasts on screen
   while (els.toastContainer.children.length >= 2) {
     els.toastContainer.firstChild.remove();
   }
   els.toastContainer.appendChild(toast);
 
-  setTimeout(() => {
-    toast.remove();
-  }, options.duration || 4500);
+  setTimeout(() => toast.remove(), options.duration || 4500);
 }
 
-// Filtering & Sorting
+// Filtering & Sorting (Exact Student ID match always floats to the top!)
 function getFilteredAttendees() {
   const q = uiState.search.trim().toLowerCase();
   const list = store.attendees.filter((a) => {
     if (uiState.statusFilter === 'checked' && !a.checked_in) return false;
     if (uiState.statusFilter === 'pending' && a.checked_in) return false;
-    if (uiState.categoryFilter !== 'all' && (a.category || 'General') !== uiState.categoryFilter) {
+    if (uiState.categoryFilter !== 'all' && (a.category || 'Pre-Registered') !== uiState.categoryFilter) {
       return false;
     }
     if (!q) return true;
     const hay = [
+      a.ticket_code,
       a.name,
       a.company,
       a.phone,
       a.email,
-      a.ticket_code,
       a.seat,
       a.category,
       a.notes
@@ -259,24 +278,30 @@ function getFilteredAttendees() {
   });
 
   list.sort((a, b) => {
+    // Priority 1: If searching, exact Student ID match comes first, then startsWith Student ID
+    if (q) {
+      const idA = (a.ticket_code || '').toLowerCase();
+      const idB = (b.ticket_code || '').toLowerCase();
+      const exactA = idA === q ? 2 : idA.startsWith(q) ? 1 : 0;
+      const exactB = idB === q ? 2 : idB.startsWith(q) ? 1 : 0;
+      if (exactB !== exactA) return exactB - exactA;
+    }
+
     switch (uiState.sortBy) {
+      case 'student_id':
+        return (a.ticket_code || '').localeCompare(b.ticket_code || '', 'en', { numeric: true });
       case 'name_asc':
-        return (a.name || '').localeCompare(b.name || '', 'zh-CN');
+        return (a.name || '').localeCompare(b.name || '', 'en');
       case 'recent_checkin': {
         const ta = a.checked_in_at ? Date.parse(a.checked_in_at) : 0;
         const tb = b.checked_in_at ? Date.parse(b.checked_in_at) : 0;
         if (tb !== ta) return tb - ta;
-        return (a.name || '').localeCompare(b.name || '', 'zh-CN');
-      }
-      case 'category': {
-        const cmp = (a.category || '').localeCompare(b.category || '', 'zh-CN');
-        if (cmp !== 0) return cmp;
-        return (a.name || '').localeCompare(b.name || '', 'zh-CN');
+        return (a.name || '').localeCompare(b.name || '', 'en');
       }
       case 'pending_first':
       default: {
         if (a.checked_in !== b.checked_in) return a.checked_in ? 1 : -1;
-        return (a.name || '').localeCompare(b.name || '', 'zh-CN');
+        return (a.ticket_code || a.name || '').localeCompare(b.ticket_code || b.name || '', 'en', { numeric: true });
       }
     }
   });
@@ -285,27 +310,39 @@ function getFilteredAttendees() {
 }
 
 // Render Functions
+function renderSyncBadge(badgeEl, textEl) {
+  badgeEl.classList.remove('sync-live', 'sync-local', 'sync-error');
+  if (store.mode === 'supabase' && store.connectionStatus === 'connected') {
+    badgeEl.classList.add('sync-live');
+    textEl.textContent = 'Supabase Live Sync';
+  } else if (store.connectionStatus === 'connecting') {
+    badgeEl.classList.add('sync-local');
+    textEl.textContent = 'Connecting to Supabase...';
+  } else if (store.connectionStatus === 'error') {
+    badgeEl.classList.add('sync-error');
+    textEl.textContent = 'Sync Error · Click to fix';
+  } else {
+    badgeEl.classList.add('sync-local');
+    textEl.textContent = 'Local Demo Mode';
+  }
+}
+
+function renderAuthView() {
+  const isLoggedIn = Boolean(store.user);
+  els.loginView.classList.toggle('hidden', isLoggedIn);
+  els.dashboardView.classList.toggle('hidden', !isLoggedIn);
+
+  renderSyncBadge(els.loginSyncBadge, els.loginSyncText);
+  els.loginDemoHint.classList.toggle('hidden', store.mode !== 'local');
+}
+
 function renderMetaAndStatus() {
   els.eventTitle.textContent = store.meta.eventName;
-  document.title = `${store.meta.eventName} · Event Attendance`;
-  els.staffNameDisplay.textContent = store.meta.staffName;
+  document.title = `${store.meta.eventName} · Check-In`;
+  els.staffNameDisplay.textContent = store.getStaffDisplayName();
   els.prefSoundToggle.checked = store.meta.soundEnabled;
 
-  els.syncStatusBadge.classList.remove('sync-live', 'sync-local', 'sync-error');
-  if (store.mode === 'supabase' && store.connectionStatus === 'connected') {
-    els.syncStatusBadge.classList.add('sync-live');
-    els.syncStatusText.textContent = 'Supabase 实时同步中';
-  } else if (store.connectionStatus === 'connecting') {
-    els.syncStatusBadge.classList.add('sync-local');
-    els.syncStatusText.textContent = '正在连接 Supabase...';
-  } else if (store.connectionStatus === 'error') {
-    els.syncStatusBadge.classList.add('sync-error');
-    els.syncStatusText.textContent = '同步异常 · 点击检查';
-  } else {
-    els.syncStatusBadge.classList.add('sync-local');
-    els.syncStatusText.textContent = '本地演示模式 · 点击接入同步';
-  }
-
+  renderSyncBadge(els.syncStatusBadge, els.syncStatusText);
   els.resetDemoRow.classList.toggle('hidden', store.mode !== 'local');
   els.btnDisconnectSupabase.classList.toggle('hidden', store.mode !== 'supabase');
 }
@@ -319,7 +356,7 @@ function renderStatsAndCategories() {
   const rate = total > 0 ? Math.round((checked / total) * 100) : 0;
 
   els.statTotal.textContent = total;
-  els.statWalkInSub.textContent = `含现场报名 ${walkIns} 人`;
+  els.statWalkInSub.textContent = `Includes ${walkIns} walk-in${walkIns === 1 ? '' : 's'}`;
   els.statChecked.textContent = checked;
   els.statPending.textContent = pending;
   els.statRate.textContent = `${rate}%`;
@@ -330,31 +367,28 @@ function renderStatsAndCategories() {
     .sort((a, b) => Date.parse(b.checked_in_at) - Date.parse(a.checked_in_at))[0];
 
   if (latestChecked) {
-    els.statRecentSub.textContent = `最新：${latestChecked.name} (${formatTimeShort(latestChecked.checked_in_at)})`;
+    els.statRecentSub.textContent = `Latest: ${latestChecked.name} (${formatTimeShort(latestChecked.checked_in_at)})`;
   } else {
-    els.statRecentSub.textContent = '等待首位嘉宾签到';
+    els.statRecentSub.textContent = 'Waiting for first check-in';
   }
 
   els.tabCountAll.textContent = total;
   els.tabCountPending.textContent = pending;
   els.tabCountChecked.textContent = checked;
 
-  // Category aggregation
   const catMap = new Map();
   for (const a of all) {
-    const c = a.category || 'General';
+    const c = a.category || 'Pre-Registered';
     if (!catMap.has(c)) catMap.set(c, { total: 0, checked: 0 });
     const entry = catMap.get(c);
     entry.total++;
     if (a.checked_in) entry.checked++;
   }
 
-  // Ensure active category still exists
   if (uiState.categoryFilter !== 'all' && !catMap.has(uiState.categoryFilter)) {
     uiState.categoryFilter = 'all';
   }
 
-  // Mini stats in progress card
   const sortedCats = [...catMap.entries()].sort((a, b) => b[1].total - a[1].total);
   els.categoryMiniStats.innerHTML = sortedCats
     .slice(0, 6)
@@ -364,10 +398,9 @@ function renderStatsAndCategories() {
     )
     .join('');
 
-  // Category filter chips
-  const chipsHtml = [
+  els.categoryFilterBar.innerHTML = [
     `<button class="cat-chip ${uiState.categoryFilter === 'all' ? 'active' : ''}" data-cat="all">
-      全部分组 <span class="cat-chip-count">${total}</span>
+      All Categories <span class="cat-chip-count">${total}</span>
     </button>`,
     ...sortedCats.map(
       ([cat, stat]) =>
@@ -376,7 +409,6 @@ function renderStatsAndCategories() {
         </button>`
     )
   ].join('');
-  els.categoryFilterBar.innerHTML = chipsHtml;
 }
 
 function renderList() {
@@ -385,19 +417,19 @@ function renderList() {
 
   els.listSummary.textContent =
     filtered.length === store.attendees.length
-      ? `共 ${filtered.length} 位参会者`
-      : `筛选显示 ${filtered.length} / ${store.attendees.length} 位参会者`;
+      ? `Showing ${filtered.length} attendee${filtered.length === 1 ? '' : 's'}`
+      : `Showing ${filtered.length} of ${store.attendees.length} attendees`;
 
   if (filtered.length === 0) {
     els.attendeeList.innerHTML = '';
     els.emptyState.classList.remove('hidden');
     if (store.attendees.length === 0) {
-      els.emptyTitle.textContent = '名单还是空的';
-      els.emptyDesc.textContent = '点击右上角“导入名单”上传 CSV / Excel，或点击下方新增现场报名。';
+      els.emptyTitle.textContent = 'No attendees loaded yet';
+      els.emptyDesc.textContent = 'Click "Upload List" above to import your CSV / Excel sheet, or register a walk-in.';
       els.emptyClearBtn.classList.add('hidden');
     } else {
-      els.emptyTitle.textContent = q ? `未找到与“${q}”匹配的参会者` : '当前筛选条件下没有参会者';
-      els.emptyDesc.textContent = '可以清空筛选条件，或直接为其办理现场临时报名并签到。';
+      els.emptyTitle.textContent = q ? `No match for "${q}"` : 'No attendees match the current filters';
+      els.emptyDesc.textContent = 'Try another Student ID or name, or register this person as a walk-in.';
       els.emptyClearBtn.classList.remove('hidden');
     }
     return;
@@ -411,13 +443,12 @@ function renderList() {
       const checkedCls = a.checked_in ? 'is-checked' : '';
       const btnCls = a.checked_in ? 'checked' : 'unchecked';
       const btnContent = a.checked_in
-        ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span>已签到</span>`
-        : `<span>一键签到</span>`;
+        ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Checked In</span>`
+        : `<span>Check In</span>`;
 
       const metaParts = [];
       if (a.company) metaParts.push(`<span class="meta-item">${highlightMatch(a.company, q)}</span>`);
-      if (a.ticket_code) metaParts.push(`<span class="code-pill">${highlightMatch(a.ticket_code, q)}</span>`);
-      if (a.seat) metaParts.push(`<span class="meta-item">座位: <strong>${highlightMatch(a.seat, q)}</strong></span>`);
+      if (a.seat) metaParts.push(`<span class="meta-item">Seat: <strong>${highlightMatch(a.seat, q)}</strong></span>`);
 
       const contactParts = [];
       if (a.phone) contactParts.push(`<span>${highlightMatch(a.phone, q)}</span>`);
@@ -425,8 +456,8 @@ function renderList() {
 
       const checkStamp = a.checked_in
         ? `<div class="checkin-stamp">
-             <span>✓ ${formatTimeShort(a.checked_in_at)} 签到</span>
-             ${a.checked_in_by ? `<span>· ${escapeHtml(a.checked_in_by)}</span>` : ''}
+             <span>✓ Checked in ${formatTimeShort(a.checked_in_at)}</span>
+             ${a.checked_in_by ? `<span>· by ${escapeHtml(a.checked_in_by)}</span>` : ''}
            </div>`
         : '';
 
@@ -434,12 +465,13 @@ function renderList() {
         <div class="attendee-row ${checkedCls}" data-id="${escapeHtml(a.id)}">
           <div class="attendee-primary">
             <div class="name-line">
+              ${a.ticket_code ? `<span class="student-id-pill">${highlightMatch(a.ticket_code, q)}</span>` : ''}
               <span class="attendee-name">${highlightMatch(a.name, q)}</span>
-              <span class="badge ${badgeCls}">${escapeHtml(a.category || 'General')}</span>
+              <span class="badge ${badgeCls}">${escapeHtml(a.category || 'Pre-Registered')}</span>
               ${a.is_walk_in ? '<span class="walkin-tag">Walk-in</span>' : ''}
             </div>
             ${metaParts.length ? `<div class="meta-line">${metaParts.join('')}</div>` : ''}
-            ${a.notes ? `<div class="notes-line">备注：${highlightMatch(a.notes, q)}</div>` : ''}
+            ${a.notes ? `<div class="notes-line">Note: ${highlightMatch(a.notes, q)}</div>` : ''}
           </div>
 
           <div class="attendee-secondary">
@@ -448,7 +480,7 @@ function renderList() {
           </div>
 
           <div class="attendee-actions">
-            <button type="button" class="row-edit-btn" data-action="edit" data-id="${escapeHtml(a.id)}" title="编辑资料" aria-label="编辑 ${escapeHtml(a.name)}">
+            <button type="button" class="row-edit-btn" data-action="edit" data-id="${escapeHtml(a.id)}" title="Edit attendee" aria-label="Edit ${escapeHtml(a.name)}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M12 20h9"></path>
                 <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
@@ -467,6 +499,8 @@ function renderList() {
 }
 
 function renderAll() {
+  renderAuthView();
+  if (!store.user) return;
   renderMetaAndStatus();
   renderStatsAndCategories();
   renderList();
@@ -481,41 +515,43 @@ function closeModal(modalEl) {
   modalEl.classList.add('hidden');
 }
 
-function openWalkInModal(prefillName = '') {
-  els.attendeeModalTitle.textContent = '现场临时报名 (Walk-in)';
+function openWalkInModal(prefillQuery = '') {
+  els.attendeeModalTitle.textContent = 'Walk-in Registration';
   els.fieldId.value = '';
-  els.fieldName.value = prefillName;
-  els.fieldCategory.value = 'Walk-in';
+  // If prefill looks like an ID (has digits), put in Student ID; otherwise put in Name
+  const looksLikeId = /\d/.test(prefillQuery);
+  els.fieldTicketCode.value = looksLikeId ? prefillQuery : '';
+  els.fieldName.value = looksLikeId ? '' : prefillQuery;
   els.fieldCompany.value = '';
+  els.fieldCategory.value = 'Walk-in';
   els.fieldPhone.value = '';
   els.fieldEmail.value = '';
-  els.fieldTicketCode.value = '';
   els.fieldSeat.value = '';
   els.fieldNotes.value = '';
   els.fieldCheckInNow.checked = true;
   els.walkInCheckRow.classList.remove('hidden');
   els.btnDeleteAttendee.classList.add('hidden');
-  els.btnSubmitAttendee.textContent = '保存并签到';
+  els.btnSubmitAttendee.textContent = 'Save & Check In';
   openModal(els.attendeeModal);
-  setTimeout(() => els.fieldName.focus(), 50);
+  setTimeout(() => (looksLikeId ? els.fieldName : els.fieldTicketCode).focus(), 50);
 }
 
 function openEditModal(id) {
   const person = store.attendees.find((a) => a.id === id);
   if (!person) return;
-  els.attendeeModalTitle.textContent = '编辑参会者资料';
+  els.attendeeModalTitle.textContent = 'Edit Attendee';
   els.fieldId.value = person.id;
+  els.fieldTicketCode.value = person.ticket_code || '';
   els.fieldName.value = person.name || '';
-  els.fieldCategory.value = person.category || 'General';
   els.fieldCompany.value = person.company || '';
+  els.fieldCategory.value = person.category || 'Pre-Registered';
   els.fieldPhone.value = person.phone || '';
   els.fieldEmail.value = person.email || '';
-  els.fieldTicketCode.value = person.ticket_code || '';
   els.fieldSeat.value = person.seat || '';
   els.fieldNotes.value = person.notes || '';
   els.walkInCheckRow.classList.add('hidden');
   els.btnDeleteAttendee.classList.remove('hidden');
-  els.btnSubmitAttendee.textContent = '保存修改';
+  els.btnSubmitAttendee.textContent = 'Save Changes';
   openModal(els.attendeeModal);
   setTimeout(() => els.fieldName.focus(), 50);
 }
@@ -532,21 +568,24 @@ function openSettingsModal() {
   openModal(els.settingsModal);
 }
 
-// Event Handlers
+// Actions
 async function handleToggleCheckIn(id) {
   try {
     const updated = await store.toggleCheckIn(id);
     if (!updated) return;
     playCheckInSound(updated.checked_in);
-    const label = updated.checked_in ? `✓ 已签到：${updated.name}` : `已撤销签到：${updated.name}`;
-    showToast(label, {
-      undoLabel: '撤销',
+    const idLabel = updated.ticket_code ? ` (${updated.ticket_code})` : '';
+    const msg = updated.checked_in
+      ? `✓ Checked in: ${updated.name}${idLabel}`
+      : `Undid check-in: ${updated.name}${idLabel}`;
+    showToast(msg, {
+      undoLabel: 'Undo',
       onUndo: () => {
-        store.toggleCheckIn(id, !updated.checked_in).catch((e) => showToast('撤销失败：' + e.message));
+        store.toggleCheckIn(id, !updated.checked_in).catch((e) => showToast('Undo failed: ' + e.message));
       }
     });
   } catch (err) {
-    showToast('操作失败：' + err.message);
+    showToast('Action failed: ' + err.message);
   }
 }
 
@@ -556,17 +595,17 @@ async function handleImportFile(file) {
   try {
     const { attendees } = await parseAttendeeFile(file);
     uiState.pendingImportRows = attendees;
-    els.importPreviewSummary.textContent = `已解析 ${attendees.length} 位参会者（预览前 8 条）`;
+    els.importPreviewSummary.textContent = `Parsed ${attendees.length} attendees (showing first 8 rows)`;
     els.importPreviewBody.innerHTML = attendees
       .slice(0, 8)
       .map(
         (r) => `
         <tr>
+          <td><code>${escapeHtml(r.ticket_code || '—')}</code></td>
           <td><strong>${escapeHtml(r.name)}</strong></td>
           <td>${escapeHtml(r.company)}</td>
           <td>${escapeHtml(r.category)}</td>
           <td>${escapeHtml(r.phone)}</td>
-          <td>${escapeHtml([r.ticket_code, r.seat].filter(Boolean).join(' / '))}</td>
         </tr>`
       )
       .join('');
@@ -576,12 +615,41 @@ async function handleImportFile(file) {
     uiState.pendingImportRows = [];
     els.importPreviewSection.classList.add('hidden');
     els.btnConfirmImport.disabled = true;
-    els.importError.textContent = err.message || '解析文件失败';
+    els.importError.textContent = err.message || 'Failed to parse file.';
     els.importError.classList.remove('hidden');
   }
 }
 
 function bindEvents() {
+  // Login Form
+  els.loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    els.loginError.classList.add('hidden');
+    els.btnLoginSubmit.disabled = true;
+    els.btnLoginSubmit.textContent = 'Signing in...';
+
+    const res = await store.signIn(els.loginEmail.value, els.loginPassword.value);
+    els.btnLoginSubmit.disabled = false;
+    els.btnLoginSubmit.textContent = 'Sign In to Check-In Desk';
+
+    if (!res.ok) {
+      els.loginError.textContent = res.error || 'Sign in failed.';
+      els.loginError.classList.remove('hidden');
+    } else {
+      els.loginPassword.value = '';
+      showToast(`Signed in as ${store.getStaffDisplayName()}`);
+      setTimeout(() => els.searchInput.focus(), 100);
+    }
+  });
+
+  els.btnLoginSettings.addEventListener('click', openSettingsModal);
+  els.loginSyncBadge.addEventListener('click', openSettingsModal);
+
+  els.btnSignOut.addEventListener('click', async () => {
+    await store.signOut();
+    showToast('Signed out');
+  });
+
   // Search
   els.searchInput.addEventListener('input', (e) => {
     uiState.search = e.target.value;
@@ -613,7 +681,7 @@ function bindEvents() {
     renderList();
   });
 
-  // Category filter delegation
+  // Category filter
   els.categoryFilterBar.addEventListener('click', (e) => {
     const chip = e.target.closest('.cat-chip');
     if (!chip) return;
@@ -622,7 +690,7 @@ function bindEvents() {
     renderList();
   });
 
-  // Attendee list delegation (check-in & edit)
+  // Attendee list actions
   els.attendeeList.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
@@ -634,7 +702,7 @@ function bindEvents() {
     }
   });
 
-  // Empty state actions
+  // Empty state
   els.emptyClearBtn.addEventListener('click', () => {
     uiState.search = '';
     uiState.statusFilter = 'all';
@@ -647,29 +715,19 @@ function bindEvents() {
     renderAll();
   });
 
-  els.emptyWalkInBtn.addEventListener('click', () => {
-    openWalkInModal(uiState.search.trim());
-  });
+  els.emptyWalkInBtn.addEventListener('click', () => openWalkInModal(uiState.search.trim()));
 
   // Topbar actions
   els.btnWalkIn.addEventListener('click', () => openWalkInModal(''));
 
   const renameEvent = () => {
-    const next = prompt('请输入活动名称：', store.meta.eventName);
+    const next = prompt('Enter event title:', store.meta.eventName);
     if (next && next.trim()) {
       store.saveMeta({ eventName: next.trim() });
     }
   };
   els.eventTitle.addEventListener('click', renameEvent);
   els.editTitleBtn.addEventListener('click', renameEvent);
-
-  els.staffChipBtn.addEventListener('click', () => {
-    const next = prompt('设置当前点名人员/通道名称（签到记录会自动附带此标识）：', store.meta.staffName);
-    if (next && next.trim()) {
-      store.saveMeta({ staffName: next.trim() });
-      showToast(`已切换当前点名员为：${next.trim()}`);
-    }
-  });
 
   els.syncStatusBadge.addEventListener('click', openSettingsModal);
   els.btnSettings.addEventListener('click', openSettingsModal);
@@ -683,18 +741,18 @@ function bindEvents() {
 
   els.btnExportXlsx.addEventListener('click', () => {
     exportToExcel(store.attendees, store.meta.eventName);
-    showToast('已导出 Excel (.xlsx) 签到报告');
+    showToast('Exported Excel (.xlsx) attendance report');
   });
 
   els.btnExportCsv.addEventListener('click', () => {
     exportToCsv(store.attendees, store.meta.eventName);
-    showToast('已导出 CSV 签到报告');
+    showToast('Exported CSV attendance report');
   });
 
-  // Walk-in / Edit form submit
+  // Walk-in / Edit form
   els.fieldCheckInNow.addEventListener('change', () => {
     if (!els.fieldId.value) {
-      els.btnSubmitAttendee.textContent = els.fieldCheckInNow.checked ? '保存并签到' : '仅保存报名';
+      els.btnSubmitAttendee.textContent = els.fieldCheckInNow.checked ? 'Save & Check In' : 'Save Only';
     }
   });
 
@@ -702,12 +760,12 @@ function bindEvents() {
     e.preventDefault();
     const id = els.fieldId.value;
     const payload = {
+      ticket_code: els.fieldTicketCode.value,
       name: els.fieldName.value,
-      category: els.fieldCategory.value || 'Walk-in',
       company: els.fieldCompany.value,
+      category: els.fieldCategory.value || 'Walk-in',
       phone: els.fieldPhone.value,
       email: els.fieldEmail.value,
-      ticket_code: els.fieldTicketCode.value,
       seat: els.fieldSeat.value,
       notes: els.fieldNotes.value
     };
@@ -716,7 +774,7 @@ function bindEvents() {
       els.btnSubmitAttendee.disabled = true;
       if (id) {
         await store.updateAttendee(id, payload);
-        showToast(`已更新：${payload.name}`);
+        showToast(`Updated: ${payload.name}`);
       } else {
         const created = await store.addAttendee({
           ...payload,
@@ -724,11 +782,11 @@ function bindEvents() {
           is_walk_in: true
         });
         if (created.checked_in) playCheckInSound(true);
-        showToast(created.checked_in ? `✓ 已现场报名并签到：${created.name}` : `已添加：${created.name}`);
+        showToast(created.checked_in ? `✓ Registered & checked in: ${created.name}` : `Added: ${created.name}`);
       }
       closeModal(els.attendeeModal);
     } catch (err) {
-      showToast('保存失败：' + err.message);
+      showToast('Save failed: ' + err.message);
     } finally {
       els.btnSubmitAttendee.disabled = false;
     }
@@ -737,13 +795,13 @@ function bindEvents() {
   els.btnDeleteAttendee.addEventListener('click', async () => {
     const id = els.fieldId.value;
     if (!id) return;
-    if (!confirm('确定要删除这位参会者的记录吗？')) return;
+    if (!confirm('Are you sure you want to delete this attendee?')) return;
     try {
       await store.deleteAttendee(id);
       closeModal(els.attendeeModal);
-      showToast('已删除该参会者');
+      showToast('Attendee deleted');
     } catch (err) {
-      showToast('删除失败：' + err.message);
+      showToast('Delete failed: ' + err.message);
     }
   });
 
@@ -759,7 +817,7 @@ function bindEvents() {
 
   els.btnDownloadTemplate.addEventListener('click', () => {
     downloadTemplateCsv();
-    showToast('已下载 CSV 导入模板');
+    showToast('Downloaded CSV template');
   });
 
   els.importFileInput.addEventListener('change', (e) => {
@@ -782,61 +840,61 @@ function bindEvents() {
   els.btnConfirmImport.addEventListener('click', async () => {
     if (!uiState.pendingImportRows.length) return;
     const mode = document.querySelector('input[name="importMode"]:checked')?.value || 'append';
-    if (mode === 'replace' && !confirm('确定清空当前所有名单并替换为新导入的名单吗？')) {
+    if (mode === 'replace' && !confirm('Replace the entire existing attendee list? This cannot be undone.')) {
       return;
     }
     try {
       els.btnConfirmImport.disabled = true;
-      els.btnConfirmImport.textContent = '导入中...';
+      els.btnConfirmImport.textContent = 'Importing...';
       const count = await store.bulkImport(uiState.pendingImportRows, mode);
       closeModal(els.importModal);
-      showToast(`✓ 成功导入 ${count} 位参会者`);
+      showToast(`✓ Successfully imported ${count} attendees`);
     } catch (err) {
-      els.importError.textContent = err.message || '导入失败';
+      els.importError.textContent = err.message || 'Import failed.';
       els.importError.classList.remove('hidden');
     } finally {
       els.btnConfirmImport.disabled = false;
-      els.btnConfirmImport.textContent = '确认导入';
+      els.btnConfirmImport.textContent = 'Import Attendees';
     }
   });
 
-  // Settings modal actions
+  // Settings modal
   els.btnConnectSupabase.addEventListener('click', async () => {
     const url = els.cfgSupabaseUrl.value.trim();
     const key = els.cfgSupabaseKey.value.trim();
     els.btnConnectSupabase.disabled = true;
-    els.btnConnectSupabase.textContent = '连接中...';
+    els.btnConnectSupabase.textContent = 'Connecting...';
     els.cfgStatusMsg.classList.add('hidden');
 
     const res = await store.saveSupabaseConfig(url, key);
     els.btnConnectSupabase.disabled = false;
-    els.btnConnectSupabase.textContent = '测试并连接 Supabase';
+    els.btnConnectSupabase.textContent = 'Test & Connect';
 
     if (res.ok) {
       els.cfgStatusMsg.className = 'alert-info';
-      els.cfgStatusMsg.textContent = '✓ 已成功连接 Supabase，多人实时同步已开启！';
-      showToast('✓ 已接入 Supabase 多人实时同步');
+      els.cfgStatusMsg.textContent = '✓ Connected to Supabase! Staff can now sign in with their accounts.';
+      showToast('✓ Connected to Supabase Live Sync');
     } else {
       els.cfgStatusMsg.className = 'alert-error';
-      els.cfgStatusMsg.textContent = res.error || '连接失败';
+      els.cfgStatusMsg.textContent = res.error || 'Connection failed.';
     }
   });
 
   els.btnDisconnectSupabase.addEventListener('click', () => {
-    if (!confirm('确定断开 Supabase 并切回本地演示模式吗？')) return;
+    if (!confirm('Disconnect Supabase and switch back to Local Demo Mode?')) return;
     store.disconnectSupabase();
     els.cfgStatusMsg.className = 'alert-info';
-    els.cfgStatusMsg.textContent = '已切换回本地演示模式。';
-    showToast('已切换回本地演示模式');
+    els.cfgStatusMsg.textContent = 'Switched back to Local Demo Mode.';
+    showToast('Switched to Local Demo Mode');
   });
 
   els.btnCopySql.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(SCHEMA_SQL_SNIPPET);
-      els.btnCopySql.textContent = '已复制 ✓';
-      setTimeout(() => (els.btnCopySql.textContent = '复制 SQL'), 1800);
+      els.btnCopySql.textContent = 'Copied ✓';
+      setTimeout(() => (els.btnCopySql.textContent = 'Copy SQL'), 1800);
     } catch {
-      showToast('复制失败，请手动选中复制');
+      showToast('Copy failed, please copy manually');
     }
   });
 
@@ -846,10 +904,10 @@ function bindEvents() {
 
   els.btnResetDemo.addEventListener('click', async () => {
     await store.resetDemoData();
-    showToast('已恢复 14 条演示名单');
+    showToast('Sample student list restored');
   });
 
-  // Close modals
+  // Modal close buttons
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal($(btn.dataset.closeModal)));
   });
@@ -873,7 +931,7 @@ function bindEvents() {
         openModals.forEach(closeModal);
         return;
       }
-      if (uiState.search) {
+      if (store.user && uiState.search) {
         uiState.search = '';
         els.searchInput.value = '';
         els.clearSearchBtn.classList.add('hidden');
@@ -881,6 +939,8 @@ function bindEvents() {
       }
       return;
     }
+
+    if (!store.user) return;
 
     if (!inInput && e.key === '/') {
       e.preventDefault();
@@ -893,13 +953,6 @@ function bindEvents() {
   });
 }
 
-// Initialize app
-store.subscribe((reason) => {
-  renderAll();
-  if (reason === 'remote') {
-    // Subtle visual pulse could be added; list is already updated live
-  }
-});
-
+store.subscribe(() => renderAll());
 bindEvents();
 store.init();

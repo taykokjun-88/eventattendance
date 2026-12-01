@@ -1,14 +1,23 @@
 import { SAMPLE_ATTENDEES } from './sampleData.js';
 
-const STORAGE_DATA_KEY = 'event_attendance_demo_data_v1';
+const STORAGE_DATA_KEY = 'event_attendance_demo_data_v2';
 const STORAGE_CFG_KEY = 'event_attendance_supabase_cfg_v1';
-const STORAGE_META_KEY = 'event_attendance_meta_v1';
+const STORAGE_META_KEY = 'event_attendance_meta_v2';
+const STORAGE_DEMO_USER_KEY = 'event_attendance_demo_user_v1';
 
 function generateId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }
   return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+}
+
+function sanitizeCredential(val) {
+  return String(val || '').replace(/[\r\n\s]+/g, '').trim();
+}
+
+function isValidHeaderAscii(str) {
+  return /^[\x21-\x7E]+$/.test(str);
 }
 
 export class AttendanceStore {
@@ -20,9 +29,12 @@ export class AttendanceStore {
     this.supabase = null;
     this.realtimeChannel = null;
     this.broadcastChannel = null;
+    this.authSub = null;
     this.listeners = new Set();
-    this.configSource = 'none'; // 'env' | 'localStorage' | 'none'
+    this.configSource = 'none';
     this.config = { supabaseUrl: '', supabaseAnonKey: '' };
+    this.user = null; // { email, displayName } | null
+    this.authReady = false;
     this.meta = this.loadMeta();
   }
 
@@ -30,14 +42,12 @@ export class AttendanceStore {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_META_KEY) || '{}');
       return {
-        eventName: saved.eventName || '2026 年度创新峰会 · 签到台',
-        staffName: saved.staffName || '入口A',
+        eventName: saved.eventName || 'Event Attendance Check-In',
         soundEnabled: saved.soundEnabled !== false
       };
     } catch {
       return {
-        eventName: '2026 年度创新峰会 · 签到台',
-        staffName: '入口A',
+        eventName: 'Event Attendance Check-In',
         soundEnabled: true
       };
     }
@@ -48,9 +58,15 @@ export class AttendanceStore {
     try {
       localStorage.setItem(STORAGE_META_KEY, JSON.stringify(this.meta));
     } catch {
-      // ignore quota errors
+      // ignore
     }
     this.emit('meta');
+  }
+
+  getStaffDisplayName() {
+    if (this.user && this.user.displayName) return this.user.displayName;
+    if (this.user && this.user.email) return this.user.email.split('@')[0];
+    return 'Staff';
   }
 
   subscribe(fn) {
@@ -69,25 +85,23 @@ export class AttendanceStore {
   }
 
   async init() {
-    // 1. Check Vercel /api/config first (environment variables)
     let envCfg = { supabaseUrl: '', supabaseAnonKey: '', eventName: '' };
     try {
       const resp = await fetch('/api/config', { cache: 'no-store' });
       if (resp.ok) {
-        const contentType = resp.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
+        const ct = resp.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
           envCfg = await resp.json();
         }
       }
     } catch {
-      // Expected when opened statically or via local python server
+      // Expected in local static mode
     }
 
     if (envCfg.eventName && !localStorage.getItem(STORAGE_META_KEY)) {
       this.meta.eventName = envCfg.eventName;
     }
 
-    // 2. Check saved localStorage Supabase config (overrides or fills in)
     let savedCfg = { supabaseUrl: '', supabaseAnonKey: '' };
     try {
       savedCfg = JSON.parse(localStorage.getItem(STORAGE_CFG_KEY) || '{}');
@@ -97,14 +111,14 @@ export class AttendanceStore {
 
     if (savedCfg.supabaseUrl && savedCfg.supabaseAnonKey) {
       this.config = {
-        supabaseUrl: savedCfg.supabaseUrl.trim(),
-        supabaseAnonKey: savedCfg.supabaseAnonKey.trim()
+        supabaseUrl: sanitizeCredential(savedCfg.supabaseUrl).replace(/\/+$/, ''),
+        supabaseAnonKey: sanitizeCredential(savedCfg.supabaseAnonKey)
       };
       this.configSource = 'localStorage';
     } else if (envCfg.supabaseUrl && envCfg.supabaseAnonKey) {
       this.config = {
-        supabaseUrl: envCfg.supabaseUrl.trim(),
-        supabaseAnonKey: envCfg.supabaseAnonKey.trim()
+        supabaseUrl: sanitizeCredential(envCfg.supabaseUrl).replace(/\/+$/, ''),
+        supabaseAnonKey: sanitizeCredential(envCfg.supabaseAnonKey)
       };
       this.configSource = 'env';
     }
@@ -114,13 +128,23 @@ export class AttendanceStore {
     } else {
       this.initLocalMode();
     }
+    this.authReady = true;
+    this.emit('auth');
   }
 
   initLocalMode() {
     this.teardownRealtime();
+    this.teardownAuthSub();
     this.mode = 'local';
     this.connectionStatus = 'local';
     this.connectionError = '';
+
+    try {
+      const savedUser = JSON.parse(localStorage.getItem(STORAGE_DEMO_USER_KEY) || 'null');
+      this.user = savedUser;
+    } catch {
+      this.user = null;
+    }
 
     try {
       const raw = localStorage.getItem(STORAGE_DATA_KEY);
@@ -170,52 +194,129 @@ export class AttendanceStore {
     }
   }
 
+  teardownAuthSub() {
+    if (this.authSub) {
+      try {
+        this.authSub.unsubscribe();
+      } catch {
+        // ignore
+      }
+      this.authSub = null;
+    }
+  }
+
+  formatSupabaseUser(sbUser) {
+    if (!sbUser) return null;
+    const email = sbUser.email || '';
+    const displayName =
+      sbUser.user_metadata?.display_name ||
+      sbUser.user_metadata?.name ||
+      (email ? email.split('@')[0] : 'Staff');
+    return { id: sbUser.id, email, displayName };
+  }
+
   async connectSupabase(url, anonKey) {
     this.teardownRealtime();
-    this.connectionStatus = 'connecting';
-    this.connectionError = '';
-    this.emit('status');
+    this.teardownAuthSub();
+
+    const cleanUrl = sanitizeCredential(url).replace(/\/+$/, '');
+    const cleanKey = sanitizeCredential(anonKey);
+
+    if (!cleanUrl || !cleanKey) {
+      this.connectionStatus = 'error';
+      this.connectionError = 'Please enter both Supabase Project URL and Publishable / Anon Key.';
+      this.emit('status');
+      return { ok: false, error: this.connectionError };
+    }
+
+    if (!isValidHeaderAscii(cleanKey)) {
+      this.connectionStatus = 'error';
+      this.connectionError = 'API Key contains invalid characters. Use the Copy button in Supabase Settings -> API Keys.';
+      this.emit('status');
+      return { ok: false, error: this.connectionError };
+    }
 
     if (!window.supabase || !window.supabase.createClient) {
       this.connectionStatus = 'error';
-      this.connectionError = 'Supabase SDK 未能加载，请检查网络连接。';
+      this.connectionError = 'Supabase SDK failed to load. Please check your internet connection.';
       this.mode = 'local';
       this.initLocalMode();
       return { ok: false, error: this.connectionError };
     }
 
+    this.connectionStatus = 'connecting';
+    this.connectionError = '';
+    this.emit('status');
+
     try {
-      const client = window.supabase.createClient(url, anonKey, {
+      const client = window.supabase.createClient(cleanUrl, cleanKey, {
         realtime: { params: { eventsPerSecond: 10 } }
       });
 
-      const { data, error } = await client
+      this.supabase = client;
+      this.mode = 'supabase';
+      this.config = { supabaseUrl: cleanUrl, supabaseAnonKey: cleanKey };
+
+      // Check existing login session
+      const { data: sessionData } = await client.auth.getSession();
+      this.user = this.formatSupabaseUser(sessionData?.session?.user || null);
+
+      // Listen for auth state changes
+      const { data: listenerData } = client.auth.onAuthStateChange((_event, session) => {
+        const nextUser = this.formatSupabaseUser(session?.user || null);
+        const changed = nextUser?.email !== this.user?.email;
+        this.user = nextUser;
+        if (this.user && changed) {
+          this.loadSupabaseAttendees();
+        } else if (!this.user) {
+          this.teardownRealtime();
+          this.attendees = [];
+          this.emit('auth');
+        }
+      });
+      this.authSub = listenerData?.subscription || null;
+
+      if (this.user) {
+        const loaded = await this.loadSupabaseAttendees();
+        return loaded;
+      } else {
+        // Connected & waiting for staff login
+        this.connectionStatus = 'connected';
+        this.connectionError = '';
+        this.attendees = [];
+        this.emit('auth');
+        return { ok: true };
+      }
+    } catch (err) {
+      console.error('Supabase connect error:', err);
+      this.connectionStatus = 'error';
+      this.connectionError = err.message || 'Failed to connect to Supabase.';
+      this.emit('status');
+      return { ok: false, error: this.connectionError };
+    }
+  }
+
+  async loadSupabaseAttendees() {
+    if (!this.supabase) return { ok: false, error: 'Supabase client not initialized.' };
+    try {
+      const { data, error } = await this.supabase
         .from('attendees')
         .select('*')
         .order('created_at', { ascending: false });
 
       if (error) {
-        throw new Error(error.message || '无法读取 attendees 表，请确认已执行 schema.sql');
+        throw new Error(error.message || 'Cannot read attendees table. Please run schema.sql.');
       }
 
-      this.supabase = client;
-      this.mode = 'supabase';
       this.attendees = data || [];
       this.connectionStatus = 'connected';
       this.connectionError = '';
-      this.config = { supabaseUrl: url, supabaseAnonKey: anonKey };
-
       this.subscribeSupabaseRealtime();
       this.emit('init');
       return { ok: true };
     } catch (err) {
-      console.error('Supabase connect error:', err);
       this.connectionStatus = 'error';
-      this.connectionError = err.message || '连接 Supabase 失败';
-      // Keep local fallback visible if we have no data
-      if (this.attendees.length === 0) {
-        this.attendees = structuredClone(SAMPLE_ATTENDEES);
-      }
+      this.connectionError = err.message || 'Failed to load attendees.';
       this.emit('status');
       return { ok: false, error: this.connectionError };
     }
@@ -233,8 +334,7 @@ export class AttendanceStore {
         (payload) => {
           const { eventType, new: newRow, old: oldRow } = payload;
           if (eventType === 'INSERT' && newRow) {
-            const exists = this.attendees.some((a) => a.id === newRow.id);
-            if (!exists) {
+            if (!this.attendees.some((a) => a.id === newRow.id)) {
               this.attendees = [newRow, ...this.attendees];
               this.emit('remote');
             }
@@ -260,18 +360,64 @@ export class AttendanceStore {
           this.emit('status');
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           this.connectionStatus = 'error';
-          this.connectionError = 'Realtime 实时通道断开，正在重连...';
+          this.connectionError = 'Realtime sync disconnected. Reconnecting...';
           this.emit('status');
         }
       });
   }
 
-  async saveSupabaseConfig(url, anonKey) {
-    const cleanUrl = (url || '').trim().replace(/\/+$/, '');
-    const cleanKey = (anonKey || '').trim();
-    if (!cleanUrl || !cleanKey) {
-      return { ok: false, error: '请填写完整的 Project URL 和 Anon Key' };
+  // Staff Authentication (supports 3+ individual staff accounts via Supabase Auth)
+  async signIn(emailInput, password) {
+    const email = String(emailInput || '').trim();
+    const pwd = String(password || '');
+    if (!email || !pwd) {
+      return { ok: false, error: 'Please enter both Email and Password.' };
     }
+
+    if (this.mode === 'supabase' && this.supabase) {
+      const { data, error } = await this.supabase.auth.signInWithPassword({
+        email,
+        password: pwd
+      });
+      if (error) {
+        return { ok: false, error: error.message || 'Invalid email or password.' };
+      }
+      this.user = this.formatSupabaseUser(data.user);
+      const loadRes = await this.loadSupabaseAttendees();
+      if (!loadRes.ok) {
+        return { ok: true, warning: loadRes.error };
+      }
+      return { ok: true };
+    } else {
+      // Local Demo Mode login
+      const displayName = email.includes('@') ? email.split('@')[0] : email;
+      this.user = { email, displayName };
+      try {
+        localStorage.setItem(STORAGE_DEMO_USER_KEY, JSON.stringify(this.user));
+      } catch {
+        // ignore
+      }
+      this.emit('auth');
+      return { ok: true };
+    }
+  }
+
+  async signOut() {
+    if (this.mode === 'supabase' && this.supabase) {
+      this.teardownRealtime();
+      await this.supabase.auth.signOut();
+      this.user = null;
+      this.attendees = [];
+    } else {
+      this.user = null;
+      localStorage.removeItem(STORAGE_DEMO_USER_KEY);
+    }
+    this.emit('auth');
+  }
+
+  async saveSupabaseConfig(url, anonKey) {
+    const cleanUrl = sanitizeCredential(url).replace(/\/+$/, '');
+    const cleanKey = sanitizeCredential(anonKey);
     const result = await this.connectSupabase(cleanUrl, cleanKey);
     if (result.ok) {
       localStorage.setItem(
@@ -292,15 +438,8 @@ export class AttendanceStore {
   }
 
   async refresh() {
-    if (this.mode === 'supabase' && this.supabase) {
-      const { data, error } = await this.supabase
-        .from('attendees')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (!error && data) {
-        this.attendees = data;
-        this.emit('data');
-      }
+    if (this.mode === 'supabase' && this.supabase && this.user) {
+      await this.loadSupabaseAttendees();
     } else {
       this.emit('data');
     }
@@ -313,7 +452,7 @@ export class AttendanceStore {
     const current = this.attendees[idx];
     const nextChecked = forceState !== null ? Boolean(forceState) : !current.checked_in;
     const nowIso = nextChecked ? new Date().toISOString() : null;
-    const by = nextChecked ? (this.meta.staffName || '签到台') : '';
+    const by = nextChecked ? this.getStaffDisplayName() : '';
 
     const updated = {
       ...current,
@@ -322,7 +461,6 @@ export class AttendanceStore {
       checked_in_by: by
     };
 
-    // Optimistic update for instant feel
     const prev = this.attendees;
     const nextList = [...this.attendees];
     nextList[idx] = updated;
@@ -340,10 +478,9 @@ export class AttendanceStore {
         .eq('id', id);
 
       if (error) {
-        // Revert optimistic update on failure
         this.attendees = prev;
         this.emit('data');
-        throw new Error(error.message || '同步签到状态失败');
+        throw new Error(error.message || 'Failed to sync check-in.');
       }
     } else {
       this.persistLocal();
@@ -356,22 +493,22 @@ export class AttendanceStore {
     const nowIso = new Date().toISOString();
     const checkedIn = Boolean(input.checked_in);
     const payload = {
+      ticket_code: (input.ticket_code || '').trim(),
       name: (input.name || '').trim(),
       company: (input.company || '').trim(),
       category: (input.category || 'Walk-in').trim() || 'Walk-in',
       email: (input.email || '').trim(),
       phone: (input.phone || '').trim(),
-      ticket_code: (input.ticket_code || '').trim(),
       seat: (input.seat || '').trim(),
       notes: (input.notes || '').trim(),
       checked_in: checkedIn,
       checked_in_at: checkedIn ? nowIso : null,
-      checked_in_by: checkedIn ? (this.meta.staffName || '签到台') : '',
+      checked_in_by: checkedIn ? this.getStaffDisplayName() : '',
       is_walk_in: Boolean(input.is_walk_in)
     };
 
     if (!payload.name) {
-      throw new Error('请输入参会者姓名');
+      throw new Error('Please enter the attendee name.');
     }
 
     if (this.mode === 'supabase' && this.supabase) {
@@ -381,9 +518,8 @@ export class AttendanceStore {
         .select()
         .single();
 
-      if (error) throw new Error(error.message || '新增参会者失败');
+      if (error) throw new Error(error.message || 'Failed to add attendee.');
 
-      // Realtime may also deliver this insert; deduplicate by id
       if (!this.attendees.some((a) => a.id === data.id)) {
         this.attendees = [data, ...this.attendees];
         this.emit('data');
@@ -407,17 +543,17 @@ export class AttendanceStore {
     if (idx === -1) return null;
 
     const cleanPatch = {
+      ticket_code: (patch.ticket_code ?? this.attendees[idx].ticket_code).trim(),
       name: (patch.name ?? this.attendees[idx].name).trim(),
       company: (patch.company ?? this.attendees[idx].company).trim(),
-      category: (patch.category ?? this.attendees[idx].category).trim() || 'General',
+      category: (patch.category ?? this.attendees[idx].category).trim() || 'Pre-Registered',
       email: (patch.email ?? this.attendees[idx].email).trim(),
       phone: (patch.phone ?? this.attendees[idx].phone).trim(),
-      ticket_code: (patch.ticket_code ?? this.attendees[idx].ticket_code).trim(),
       seat: (patch.seat ?? this.attendees[idx].seat).trim(),
       notes: (patch.notes ?? this.attendees[idx].notes).trim()
     };
 
-    if (!cleanPatch.name) throw new Error('姓名不能为空');
+    if (!cleanPatch.name) throw new Error('Name cannot be empty.');
 
     const prev = this.attendees;
     const nextList = [...this.attendees];
@@ -434,7 +570,7 @@ export class AttendanceStore {
       if (error) {
         this.attendees = prev;
         this.emit('data');
-        throw new Error(error.message || '更新资料失败');
+        throw new Error(error.message || 'Failed to update attendee.');
       }
     } else {
       this.persistLocal();
@@ -453,7 +589,7 @@ export class AttendanceStore {
       if (error) {
         this.attendees = prev;
         this.emit('data');
-        throw new Error(error.message || '删除失败');
+        throw new Error(error.message || 'Failed to delete attendee.');
       }
     } else {
       this.persistLocal();
@@ -463,24 +599,24 @@ export class AttendanceStore {
   async bulkImport(rows, importMode = 'append') {
     const nowIso = new Date().toISOString();
     const cleaned = rows
-      .filter((r) => r && String(r.name || '').trim())
+      .filter((r) => r && (String(r.name || '').trim() || String(r.ticket_code || '').trim()))
       .map((r) => ({
-        name: String(r.name || '').trim(),
+        ticket_code: String(r.ticket_code || '').trim(),
+        name: String(r.name || r.ticket_code || '').trim(),
         company: String(r.company || '').trim(),
-        category: String(r.category || 'General').trim() || 'General',
+        category: String(r.category || 'Pre-Registered').trim() || 'Pre-Registered',
         email: String(r.email || '').trim(),
         phone: String(r.phone || '').trim(),
-        ticket_code: String(r.ticket_code || '').trim(),
         seat: String(r.seat || '').trim(),
         notes: String(r.notes || '').trim(),
         checked_in: Boolean(r.checked_in),
         checked_in_at: r.checked_in ? (r.checked_in_at || nowIso) : null,
-        checked_in_by: r.checked_in ? (r.checked_in_by || '导入记录') : '',
+        checked_in_by: r.checked_in ? (r.checked_in_by || 'Imported') : '',
         is_walk_in: Boolean(r.is_walk_in)
       }));
 
     if (cleaned.length === 0) {
-      throw new Error('没有找到有效的参会者姓名记录');
+      throw new Error('No valid attendee rows found.');
     }
 
     if (this.mode === 'supabase' && this.supabase) {
@@ -489,15 +625,14 @@ export class AttendanceStore {
           .from('attendees')
           .delete()
           .neq('id', '00000000-0000-0000-0000-000000000000');
-        if (delErr) throw new Error('清空旧名单失败：' + delErr.message);
+        if (delErr) throw new Error('Failed to clear existing list: ' + delErr.message);
       }
 
-      // Insert in chunks of 200 for reliability on large events
       const chunkSize = 200;
       for (let i = 0; i < cleaned.length; i += chunkSize) {
         const chunk = cleaned.slice(i, i + chunkSize);
         const { error } = await this.supabase.from('attendees').insert(chunk);
-        if (error) throw new Error('批量导入失败：' + error.message);
+        if (error) throw new Error('Bulk import failed: ' + error.message);
       }
 
       await this.refresh();

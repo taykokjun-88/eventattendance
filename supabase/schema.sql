@@ -1,9 +1,9 @@
 -- ============================================================
 -- Event Attendance Dashboard — Supabase Schema & Realtime Setup
--- 在 Supabase Dashboard -> SQL Editor 中粘贴并点击 Run 执行
+-- Paste into Supabase Dashboard -> SQL Editor -> Run
 -- ============================================================
 
--- 1. 创建参会者表
+-- 1. Create attendees table
 create table if not exists public.attendees (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -11,7 +11,7 @@ create table if not exists public.attendees (
   category text not null default 'General',
   email text default '',
   phone text default '',
-  ticket_code text default '',
+  ticket_code text default '', -- Used as Student ID
   seat text default '',
   notes text default '',
   checked_in boolean not null default false,
@@ -22,12 +22,13 @@ create table if not exists public.attendees (
   updated_at timestamptz not null default now()
 );
 
--- 2. 常用查询索引（加快大名单筛选与排序）
+-- 2. Indexes for fast search and filtering
 create index if not exists idx_attendees_checked_in on public.attendees (checked_in);
 create index if not exists idx_attendees_category on public.attendees (category);
+create index if not exists idx_attendees_ticket_code on public.attendees (ticket_code);
 create index if not exists idx_attendees_name on public.attendees (name);
 
--- 3. 自动更新 updated_at 触发器
+-- 3. Auto-update updated_at timestamp
 create or replace function public.set_updated_at()
 returns trigger as $$
 begin
@@ -42,8 +43,13 @@ create trigger trg_attendees_updated_at
   for each row
   execute function public.set_updated_at();
 
--- 4. 启用行级安全策略 (RLS) — 允许持有 Anon Key 的前台工作人员读写
--- 提示：若需要登录认证限制，可改为 auth.role() = 'authenticated'
+-- 4. Grant table access to Supabase API roles
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.attendees to anon, authenticated;
+
+-- 5. Row Level Security (RLS)
+-- By default allows authenticated staff accounts (and anon if not locked down yet).
+-- To strictly require login at the database level too, remove "anon," below.
 alter table public.attendees enable row level security;
 
 drop policy if exists "Allow anon read attendees" on public.attendees;
@@ -71,7 +77,7 @@ create policy "Allow anon delete attendees"
   to anon, authenticated
   using (true);
 
--- 5. 开启 Supabase Realtime 实时推送（多人同时点名核心配置）
+-- 6. Enable Supabase Realtime for multi-staff live sync
 do $$
 begin
   if not exists (

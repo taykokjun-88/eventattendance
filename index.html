@@ -1,21 +1,68 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>Event Check-in · 活动快速签到台</title>
+  <title>Event Attendance Check-In</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
-  <!-- Supabase JS v2 (for multi-device Realtime sync) -->
+  <!-- Supabase JS v2 (Auth + Realtime Multi-Staff Sync) -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <!-- SheetJS (for .xlsx / .xls Excel import & export) -->
+  <!-- SheetJS (Excel .xlsx / .xls Import & Export) -->
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Navigation Bar -->
+  <!-- Staff Login Screen -->
+  <div id="loginView" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-logo brand-logo-lg" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4"></path>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+          </svg>
+        </div>
+        <h1 class="login-title">Event Check-In Desk</h1>
+        <p class="login-subtitle">Sign in with your registration staff account to manage attendance.</p>
+      </div>
+
+      <div class="login-status-row">
+        <button id="loginSyncBadge" class="sync-pill sync-local" type="button" title="Configure Supabase connection">
+          <span class="sync-dot"></span>
+          <span id="loginSyncText">Checking connection...</span>
+        </button>
+      </div>
+
+      <form id="loginForm" class="login-form">
+        <div class="form-group">
+          <label for="loginEmail">Staff Email</label>
+          <input id="loginEmail" type="email" required autocomplete="username" placeholder="e.g. staff1@event.com" />
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Enter your password" />
+        </div>
+        <div id="loginError" class="alert-error hidden"></div>
+        <button id="btnLoginSubmit" type="submit" class="btn btn-primary btn-lg-full">
+          Sign In to Check-In Desk
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <p id="loginDemoHint" class="login-hint hidden">
+          Local Demo Mode is active — enter any email &amp; password (e.g. <code>staff1@demo.com</code>) to preview.
+        </p>
+        <button id="btnLoginSettings" type="button" class="link-btn">
+          Configure Supabase Connection
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Dashboard View (Visible after Staff Sign-In) -->
+  <div id="dashboardView" class="app-shell hidden">
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand-group">
@@ -27,8 +74,8 @@
           </div>
           <div class="brand-text">
             <div class="event-title-row">
-              <h1 id="eventTitle" class="event-title" title="点击修改活动名称">2026 年度创新峰会 · 签到台</h1>
-              <button id="editTitleBtn" class="icon-btn-xs" title="修改活动名称" aria-label="修改活动名称">
+              <h1 id="eventTitle" class="event-title" title="Click to rename event">Event Attendance Check-In</h1>
+              <button id="editTitleBtn" class="icon-btn-xs" title="Rename event" aria-label="Rename event">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M12 20h9"></path>
                   <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
@@ -36,17 +83,17 @@
               </button>
             </div>
             <div class="status-meta-row">
-              <button id="syncStatusBadge" class="sync-pill sync-local" title="点击配置 Supabase 多人实时同步">
+              <button id="syncStatusBadge" class="sync-pill sync-local" title="Supabase real-time sync settings">
                 <span class="sync-dot"></span>
-                <span id="syncStatusText">本地演示模式</span>
+                <span id="syncStatusText">Local Demo Mode</span>
               </button>
-              <button id="staffChipBtn" class="staff-chip" title="点击设置当前点名人员/通道名">
+              <span class="staff-chip" title="Logged in staff account">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                   <circle cx="12" cy="7" r="4"></circle>
                 </svg>
-                <span>点名员: <strong id="staffNameDisplay">入口A</strong></span>
-              </button>
+                <span>Staff: <strong id="staffNameDisplay">staff1</strong></span>
+              </span>
             </div>
           </div>
         </div>
@@ -57,7 +104,7 @@
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
-            <span>现场报名</span>
+            <span>Walk-in</span>
           </button>
           <button id="btnImport" class="btn btn-secondary">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -65,7 +112,7 @@
               <polyline points="17 8 12 3 7 8"></polyline>
               <line x1="12" y1="3" x2="12" y2="15"></line>
             </svg>
-            <span class="hide-sm">导入名单</span>
+            <span class="hide-sm">Upload List</span>
           </button>
           <div class="dropdown-wrap">
             <button id="btnExportMenu" class="btn btn-secondary" aria-haspopup="true" aria-expanded="false">
@@ -74,18 +121,26 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span class="hide-sm">导出报告</span>
+              <span class="hide-sm">Export</span>
             </button>
             <div id="exportDropdown" class="dropdown-menu hidden">
-              <button id="btnExportXlsx" class="dropdown-item">导出 Excel (.xlsx)</button>
-              <button id="btnExportCsv" class="dropdown-item">导出 CSV (.csv)</button>
+              <button id="btnExportXlsx" class="dropdown-item">Export Excel (.xlsx)</button>
+              <button id="btnExportCsv" class="dropdown-item">Export CSV (.csv)</button>
             </div>
           </div>
-          <button id="btnSettings" class="btn btn-icon" title="同步设置 &amp; 偏好" aria-label="设置">
+          <button id="btnSettings" class="btn btn-icon" title="Settings" aria-label="Settings">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
+          </button>
+          <button id="btnSignOut" class="btn btn-secondary btn-signout" title="Sign Out">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span class="hide-sm">Sign Out</span>
           </button>
         </div>
       </div>
@@ -93,25 +148,25 @@
 
     <main class="main-container">
       <!-- Live KPI Stats Strip -->
-      <section class="stats-grid" aria-label="签到实时统计">
+      <section class="stats-grid" aria-label="Live Attendance Stats">
         <div class="stat-card">
-          <div class="stat-label">总报名人数</div>
+          <div class="stat-label">Total Registered</div>
           <div class="stat-value" id="statTotal">0</div>
-          <div class="stat-sub" id="statWalkInSub">含现场报名 0 人</div>
+          <div class="stat-sub" id="statWalkInSub">Includes 0 walk-ins</div>
         </div>
-        <div class="stat-card stat-card-emerald">
-          <div class="stat-label">已签到</div>
+        <div class="stat-card">
+          <div class="stat-label">Checked In</div>
           <div class="stat-value text-emerald" id="statChecked">0</div>
-          <div class="stat-sub" id="statRecentSub">等待签到中</div>
+          <div class="stat-sub" id="statRecentSub">Waiting for check-ins</div>
         </div>
-        <div class="stat-card stat-card-amber">
-          <div class="stat-label">未签到</div>
+        <div class="stat-card">
+          <div class="stat-label">Remaining</div>
           <div class="stat-value text-amber" id="statPending">0</div>
-          <div class="stat-sub">点击下方列表一键签到</div>
+          <div class="stat-sub">Not checked in yet</div>
         </div>
         <div class="stat-card stat-card-progress">
           <div class="stat-progress-header">
-            <span class="stat-label">实时签到率</span>
+            <span class="stat-label">Attendance Rate</span>
             <span class="stat-rate" id="statRate">0%</span>
           </div>
           <div class="progress-track">
@@ -121,11 +176,11 @@
         </div>
       </section>
 
-      <!-- Sticky Search & Filter Bar -->
+      <!-- Prominent Student ID Search & Filter Bar -->
       <section class="toolbar-card">
         <div class="toolbar-top">
           <div class="search-box">
-            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
@@ -134,10 +189,10 @@
               type="text"
               autocomplete="off"
               spellcheck="false"
-              placeholder="快速搜索：姓名、公司、手机号、票号、座位号...（按 / 聚焦）"
+              placeholder="Search Student ID or Name... (Press / to focus)"
             />
-            <button id="clearSearchBtn" class="clear-search hidden" title="清空搜索 (Esc)" aria-label="清空搜索">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <button id="clearSearchBtn" class="clear-search hidden" title="Clear search (Esc)" aria-label="Clear search">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="6" x2="18" y2="18"></line>
               </svg>
@@ -145,44 +200,40 @@
           </div>
 
           <div class="toolbar-controls">
-            <div class="segmented" role="tablist" aria-label="按签到状态筛选">
-              <button class="seg-btn active" data-status="all" role="tab">全部 <span id="tabCountAll" class="seg-count">0</span></button>
-              <button class="seg-btn" data-status="pending" role="tab">未签到 <span id="tabCountPending" class="seg-count">0</span></button>
-              <button class="seg-btn" data-status="checked" role="tab">已签到 <span id="tabCountChecked" class="seg-count">0</span></button>
+            <div class="segmented" role="tablist" aria-label="Filter by status">
+              <button class="seg-btn active" data-status="all" role="tab">All <span id="tabCountAll" class="seg-count">0</span></button>
+              <button class="seg-btn" data-status="pending" role="tab">Pending <span id="tabCountPending" class="seg-count">0</span></button>
+              <button class="seg-btn" data-status="checked" role="tab">Checked In <span id="tabCountChecked" class="seg-count">0</span></button>
             </div>
 
-            <select id="sortSelect" class="sort-select" aria-label="排序方式">
-              <option value="pending_first">未签到优先</option>
-              <option value="name_asc">按姓名 (A-Z)</option>
-              <option value="recent_checkin">最新签到优先</option>
-              <option value="category">按分组/票种</option>
+            <select id="sortSelect" class="sort-select" aria-label="Sort attendees">
+              <option value="pending_first">Pending First</option>
+              <option value="student_id">Student ID (A–Z)</option>
+              <option value="name_asc">Name (A–Z)</option>
+              <option value="recent_checkin">Latest Check-In</option>
             </select>
           </div>
         </div>
 
-        <div class="category-bar" id="categoryFilterBar" aria-label="按分组或票种筛选">
-          <!-- Dynamically populated category chips -->
-        </div>
+        <div class="category-bar" id="categoryFilterBar" aria-label="Filter by category"></div>
       </section>
 
       <!-- Attendee List -->
       <section class="list-card">
         <div class="list-header">
-          <div class="list-summary" id="listSummary">显示 0 位参会者</div>
-          <div class="list-hint hide-sm">快捷键：<kbd>/</kbd> 搜索 · <kbd>N</kbd> 现场报名 · <kbd>Esc</kbd> 清空</div>
+          <div class="list-summary" id="listSummary">Showing 0 attendees</div>
+          <div class="list-hint hide-sm">Shortcuts: <kbd>/</kbd> Search ID · <kbd>N</kbd> Walk-in · <kbd>Esc</kbd> Clear</div>
         </div>
 
-        <div id="attendeeList" class="attendee-list">
-          <!-- Rendered dynamically -->
-        </div>
+        <div id="attendeeList" class="attendee-list"></div>
 
         <div id="emptyState" class="empty-state hidden">
           <div class="empty-icon">🔍</div>
-          <h3 id="emptyTitle">没有找到匹配的参会者</h3>
-          <p id="emptyDesc">试试其他关键词，或直接点击下方按钮为其现场登记。</p>
+          <h3 id="emptyTitle">No matching attendee found</h3>
+          <p id="emptyDesc">Check the Student ID spelling, or register them as a walk-in.</p>
           <div class="empty-actions">
-            <button id="emptyClearBtn" class="btn btn-secondary">清空筛选条件</button>
-            <button id="emptyWalkInBtn" class="btn btn-primary">+ 现场报名并签到</button>
+            <button id="emptyClearBtn" class="btn btn-secondary">Clear Filters</button>
+            <button id="emptyWalkInBtn" class="btn btn-primary">+ Register Walk-in</button>
           </div>
         </div>
       </section>
@@ -193,81 +244,80 @@
   <div id="attendeeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="attendeeModalTitle">
     <div class="modal-panel">
       <div class="modal-header">
-        <h2 id="attendeeModalTitle">现场报名 (Walk-in)</h2>
-        <button class="modal-close" data-close-modal="attendeeModal" aria-label="关闭">&times;</button>
+        <h2 id="attendeeModalTitle">Walk-in Registration</h2>
+        <button class="modal-close" data-close-modal="attendeeModal" aria-label="Close">&times;</button>
       </div>
       <form id="attendeeForm" class="modal-body">
         <input type="hidden" id="fieldId" />
         <div class="form-grid">
-          <div class="form-group full">
-            <label for="fieldName">姓名 <span class="req">*</span></label>
-            <input id="fieldName" type="text" required placeholder="例如：张小明 / Emily Chen" />
+          <div class="form-group">
+            <label for="fieldTicketCode">Student ID</label>
+            <input id="fieldTicketCode" type="text" placeholder="e.g. S2026105" />
           </div>
           <div class="form-group">
-            <label for="fieldCategory">分组 / 票种</label>
-            <input id="fieldCategory" type="text" list="categorySuggestions" placeholder="VIP / General / Walk-in" />
+            <label for="fieldName">Full Name <span class="req">*</span></label>
+            <input id="fieldName" type="text" required placeholder="e.g. Alex Tan" />
+          </div>
+          <div class="form-group">
+            <label for="fieldCompany">Department / Program</label>
+            <input id="fieldCompany" type="text" placeholder="Optional" />
+          </div>
+          <div class="form-group">
+            <label for="fieldCategory">Category</label>
+            <input id="fieldCategory" type="text" list="categorySuggestions" placeholder="Walk-in / Pre-Registered / VIP" />
             <datalist id="categorySuggestions">
               <option value="Walk-in"></option>
-              <option value="General"></option>
+              <option value="Pre-Registered"></option>
               <option value="VIP"></option>
               <option value="Speaker"></option>
-              <option value="Media"></option>
               <option value="Staff"></option>
             </datalist>
           </div>
           <div class="form-group">
-            <label for="fieldCompany">公司 / 部门</label>
-            <input id="fieldCompany" type="text" placeholder="选填" />
+            <label for="fieldPhone">Phone</label>
+            <input id="fieldPhone" type="tel" placeholder="Optional" />
           </div>
           <div class="form-group">
-            <label for="fieldPhone">手机号</label>
-            <input id="fieldPhone" type="tel" placeholder="选填" />
+            <label for="fieldEmail">Email</label>
+            <input id="fieldEmail" type="email" placeholder="Optional" />
           </div>
           <div class="form-group">
-            <label for="fieldEmail">邮箱</label>
-            <input id="fieldEmail" type="email" placeholder="选填" />
+            <label for="fieldSeat">Seat / Group</label>
+            <input id="fieldSeat" type="text" placeholder="Optional" />
           </div>
           <div class="form-group">
-            <label for="fieldTicketCode">票号 / 编号</label>
-            <input id="fieldTicketCode" type="text" placeholder="选填，如 WLK-002" />
-          </div>
-          <div class="form-group">
-            <label for="fieldSeat">座位 / 桌号</label>
-            <input id="fieldSeat" type="text" placeholder="选填，如 A-10" />
-          </div>
-          <div class="form-group full">
-            <label for="fieldNotes">备注</label>
-            <input id="fieldNotes" type="text" placeholder="如：素食餐标、需领伴手礼等" />
+            <label for="fieldNotes">Notes</label>
+            <input id="fieldNotes" type="text" placeholder="e.g. Dietary requirement" />
           </div>
           <div class="form-group full" id="walkInCheckRow">
             <label class="checkbox-label">
               <input id="fieldCheckInNow" type="checkbox" checked />
-              <span>保存后立即标记为 <strong>已签到</strong></span>
+              <span>Mark as <strong>Checked In</strong> immediately after saving</span>
             </label>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" id="btnDeleteAttendee" class="btn btn-danger-ghost hidden">删除此人</button>
+          <button type="button" id="btnDeleteAttendee" class="btn btn-danger-ghost hidden">Delete</button>
           <div class="modal-footer-right">
-            <button type="button" class="btn btn-secondary" data-close-modal="attendeeModal">取消</button>
-            <button type="submit" id="btnSubmitAttendee" class="btn btn-primary">保存并签到</button>
+            <button type="button" class="btn btn-secondary" data-close-modal="attendeeModal">Cancel</button>
+            <button type="submit" id="btnSubmitAttendee" class="btn btn-primary">Save &amp; Check In</button>
           </div>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Import CSV / Excel Modal -->
+  <!-- Upload Pre-Registered List Modal -->
   <div id="importModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
-        <h2 id="importModalTitle">导入参会名单 (CSV / Excel)</h2>
-        <button class="modal-close" data-close-modal="importModal" aria-label="关闭">&times;</button>
+        <h2 id="importModalTitle">Upload Pre-Registered List (CSV / Excel)</h2>
+        <button class="modal-close" data-close-modal="importModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div class="import-top-bar">
-          <p class="helper-text">支持 <code>.xlsx</code>、<code>.xls</code>、<code>.csv</code> 文件，自动识别中英文表头（姓名、公司、票种、手机、邮箱、编号、座位、备注）。</p>
-          <button type="button" id="btnDownloadTemplate" class="btn btn-secondary btn-sm">下载 CSV 模板</button>
+          <p class="helper-text">Supports <code>.xlsx</code>, <code>.xls</code>, and <code>.csv</code>. Auto-detects columns: <strong>Student ID</strong>, Name, Department, Category, Phone, Email, Seat, Notes.</p>
+          <button type="button" id="btnDownloadTemplate" class="btn btn-secondary btn-sm">Download Template</button>
         </div>
 
         <label id="dropZone" class="drop-zone" for="importFileInput">
@@ -277,8 +327,8 @@
             <polyline points="17 8 12 3 7 8"></polyline>
             <line x1="12" y1="3" x2="12" y2="15"></line>
           </svg>
-          <span class="drop-title">点击选择文件，或拖拽表格到此处</span>
-          <span class="drop-sub">支持单次批量导入数千人名单</span>
+          <span class="drop-title">Click to choose a file, or drag &amp; drop here</span>
+          <span class="drop-sub">Supports bulk uploading thousands of pre-registered students</span>
         </label>
 
         <div id="importError" class="alert-error hidden"></div>
@@ -287,19 +337,19 @@
           <div class="preview-header">
             <span id="importPreviewSummary" class="preview-count"></span>
             <div class="radio-group">
-              <label><input type="radio" name="importMode" value="append" checked /> 追加到现有名单</label>
-              <label><input type="radio" name="importMode" value="replace" /> 清空并替换全部名单</label>
+              <label><input type="radio" name="importMode" value="append" checked /> Append to current list</label>
+              <label><input type="radio" name="importMode" value="replace" /> Replace entire list</label>
             </div>
           </div>
           <div class="preview-table-wrap">
             <table class="preview-table">
               <thead>
                 <tr>
-                  <th>姓名</th>
-                  <th>公司</th>
-                  <th>分组/票种</th>
-                  <th>手机</th>
-                  <th>编号/座位</th>
+                  <th>Student ID</th>
+                  <th>Name</th>
+                  <th>Department</th>
+                  <th>Category</th>
+                  <th>Phone</th>
                 </tr>
               </thead>
               <tbody id="importPreviewBody"></tbody>
@@ -310,27 +360,27 @@
         <div class="modal-footer">
           <span></span>
           <div class="modal-footer-right">
-            <button type="button" class="btn btn-secondary" data-close-modal="importModal">取消</button>
-            <button type="button" id="btnConfirmImport" class="btn btn-primary" disabled>确认导入</button>
+            <button type="button" class="btn btn-secondary" data-close-modal="importModal">Cancel</button>
+            <button type="button" id="btnConfirmImport" class="btn btn-primary" disabled>Import Attendees</button>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Settings & Supabase Realtime Modal -->
+  <!-- Settings & Supabase Sync Modal -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
-        <h2 id="settingsModalTitle">多人实时同步 &amp; 设置</h2>
-        <button class="modal-close" data-close-modal="settingsModal" aria-label="关闭">&times;</button>
+        <h2 id="settingsModalTitle">Sync &amp; Desk Settings</h2>
+        <button class="modal-close" data-close-modal="settingsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div class="settings-section">
-          <h3>Supabase 多人实时同步配置</h3>
+          <h3>Supabase Real-Time Sync</h3>
           <p class="helper-text">
-            接入免费的 Supabase 数据库后，多位工作人员用手机/平板/电脑同时点名时，签到状态将在 <strong>1 秒内自动实时同步</strong>。
-            部署到 Vercel 时，也可以直接把 <code>SUPABASE_URL</code> 和 <code>SUPABASE_ANON_KEY</code> 填入 Vercel 环境变量。
+            Connect to Supabase for real-time check-in sync across all 3 staff devices and individual staff login accounts.
+            On Vercel, set <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> in Environment Variables.
           </p>
 
           <div class="form-grid" style="margin-top: 12px;">
@@ -339,22 +389,22 @@
               <input id="cfgSupabaseUrl" type="url" placeholder="https://xxxxxxxxxxxx.supabase.co" />
             </div>
             <div class="form-group full">
-              <label for="cfgSupabaseKey">Supabase Anon Public Key</label>
-              <input id="cfgSupabaseKey" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+              <label for="cfgSupabaseKey">Supabase Publishable / Anon Key</label>
+              <input id="cfgSupabaseKey" type="password" placeholder="sb_publishable_... or eyJhbGci..." />
             </div>
           </div>
 
           <div id="cfgStatusMsg" class="alert-info hidden"></div>
 
           <div class="settings-btn-row">
-            <button type="button" id="btnConnectSupabase" class="btn btn-primary">测试并连接 Supabase</button>
-            <button type="button" id="btnDisconnectSupabase" class="btn btn-secondary hidden">断开并切回本地演示</button>
+            <button type="button" id="btnConnectSupabase" class="btn btn-primary">Test &amp; Connect</button>
+            <button type="button" id="btnDisconnectSupabase" class="btn btn-secondary hidden">Disconnect (Demo Mode)</button>
           </div>
 
           <details class="sql-details">
-            <summary>查看初始化建表 SQL（在 Supabase SQL Editor 中运行一次即可）</summary>
+            <summary>View Database Setup SQL (Run once in Supabase SQL Editor)</summary>
             <div class="sql-box-wrap">
-              <button type="button" id="btnCopySql" class="btn btn-secondary btn-xs copy-sql-btn">复制 SQL</button>
+              <button type="button" id="btnCopySql" class="btn btn-secondary btn-xs copy-sql-btn">Copy SQL</button>
               <pre id="sqlPreview" class="sql-code"></pre>
             </div>
           </details>
@@ -363,11 +413,11 @@
         <div class="settings-divider"></div>
 
         <div class="settings-section">
-          <h3>签到台偏好</h3>
+          <h3>Desk Preferences</h3>
           <div class="pref-row">
             <div>
-              <div class="pref-title">签到提示音</div>
-              <div class="pref-desc">点击签到成功时播放清脆的提示音，方便前台盲操确认</div>
+              <div class="pref-title">Check-in Sound Feedback</div>
+              <div class="pref-desc">Play a subtle chime when a student is checked in</div>
             </div>
             <label class="switch">
               <input type="checkbox" id="prefSoundToggle" checked />
@@ -377,10 +427,10 @@
 
           <div class="pref-row" id="resetDemoRow">
             <div>
-              <div class="pref-title">重置演示数据</div>
-              <div class="pref-desc">仅在本地演示模式下生效，恢复内置的 14 条示例参会名单</div>
+              <div class="pref-title">Reset Sample Data</div>
+              <div class="pref-desc">Restore built-in sample student list (Local Demo Mode only)</div>
             </div>
-            <button type="button" id="btnResetDemo" class="btn btn-secondary btn-sm">恢复示例名单</button>
+            <button type="button" id="btnResetDemo" class="btn btn-secondary btn-sm">Reset Samples</button>
           </div>
         </div>
       </div>
