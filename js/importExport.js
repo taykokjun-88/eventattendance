@@ -236,9 +236,11 @@ function rawTableToAttendees(matrix) {
       if (!record.name) record.name = record.ticket_code;
       const role = autoClassifyRole(record.category, record.ticket_code, record.company);
       record.category = role;
-      // Only Students keep Student ID
+      // Only Students keep Student ID; auto-generate UBD student email if missing
       if (role !== 'Student') {
         record.ticket_code = '';
+      } else if (record.ticket_code && !record.email) {
+        record.email = `${record.ticket_code.toLowerCase()}@ubd.edu.bn`;
       }
       if (summary[role] !== undefined) summary[role]++;
       if (record.company) summary.ficos.add(record.company);
@@ -294,12 +296,16 @@ function formatDateTime(iso) {
 
 function buildAttendeeSheetRows(list, groupLabel = null) {
   return list.map((a, idx) => {
+    const role = a.category || (a.ticket_code ? 'Student' : 'Public');
+    const autoEmail =
+      a.email || (role === 'Student' && a.ticket_code ? `${a.ticket_code.toLowerCase()}@ubd.edu.bn` : '');
     const row = {
       No: idx + 1,
       Name: a.name || '',
-      Role: a.category || (a.ticket_code ? 'Student' : 'Public'),
+      Role: role,
       'Student ID': a.ticket_code || '',
       FICO: a.company || '',
+      Email: autoEmail,
       Status: a.checked_in ? 'Checked In' : 'Not Checked In',
       Registration: a.is_walk_in ? 'Walk-in' : 'Pre-Registered',
       'Check-in Time': formatDateTime(a.checked_in_at),
@@ -351,7 +357,7 @@ export function exportToCsv(attendees, eventName = 'attendance') {
     ...buildAttendeeSheetRows(notCheckedIn, 'Not Checked In')
   ];
   const headers = [
-    'Section', 'No', 'Name', 'Role', 'Student ID', 'FICO',
+    'Section', 'No', 'Name', 'Role', 'Student ID', 'FICO', 'Email',
     'Status', 'Registration', 'Check-in Time', 'Checked In By', 'Notes'
   ];
   const escapeCsv = (val) => {
@@ -432,10 +438,10 @@ export function exportToExcel(attendees, eventName = 'attendance', eventDate = '
   window.XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
 
   const attendeeCols = [
-    { wch: 6 }, { wch: 24 }, { wch: 13 }, { wch: 15 }, { wch: 18 },
+    { wch: 6 }, { wch: 24 }, { wch: 13 }, { wch: 15 }, { wch: 18 }, { wch: 26 },
     { wch: 14 }, { wch: 16 }, { wch: 20 }, { wch: 15 }, { wch: 26 }
   ];
-  const emptyHeaders = ['No', 'Name', 'Role', 'Student ID', 'FICO', 'Status', 'Registration', 'Check-in Time', 'Checked In By', 'Notes'];
+  const emptyHeaders = ['No', 'Name', 'Role', 'Student ID', 'FICO', 'Email', 'Status', 'Registration', 'Check-in Time', 'Checked In By', 'Notes'];
 
   const addAttendeeSheet = (list, sheetName) => {
     const rows = buildAttendeeSheetRows(list);

@@ -289,6 +289,7 @@ function getFilteredAttendees() {
       a.name,
       roleVal,
       a.company,
+      a.email,
       a.notes
     ]
       .filter(Boolean)
@@ -524,6 +525,9 @@ function renderList() {
 
       const hasMeta = Boolean(a.ticket_code || a.company);
 
+      const displayEmail =
+        a.email || (role === 'Student' && a.ticket_code ? `${a.ticket_code.toLowerCase()}@ubd.edu.bn` : '');
+
       return `
         <div class="attendee-row ${checkedCls}" data-id="${escapeHtml(a.id)}">
           <div class="attendee-primary">
@@ -545,6 +549,7 @@ function renderList() {
 
           <div class="attendee-secondary">
             ${checkStamp}
+            ${displayEmail ? `<div class="attendee-email">${highlightMatch(displayEmail, q)}</div>` : ''}
           </div>
 
           <div class="attendee-actions">
@@ -817,8 +822,16 @@ function bindEvents() {
     renderList();
   });
 
-  // Role change inside Walk-in / Edit modal
+  // Role change & live Student ID -> auto UBD email inside Walk-in / Edit modal
   els.fieldCategory.addEventListener('change', syncRoleFieldsVisibility);
+  els.fieldTicketCode.addEventListener('input', () => {
+    if (els.fieldCategory.value !== 'Student') return;
+    const currentEmail = els.fieldEmail.value.trim();
+    if (!currentEmail || currentEmail.endsWith('@ubd.edu.bn')) {
+      const sid = els.fieldTicketCode.value.trim().toLowerCase();
+      els.fieldEmail.value = sid ? `${sid}@ubd.edu.bn` : '';
+    }
+  });
 
   // Attendee list actions
   els.attendeeList.addEventListener('click', (e) => {
