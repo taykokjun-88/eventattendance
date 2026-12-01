@@ -206,6 +206,10 @@
               <button class="seg-btn" data-status="checked" role="tab">Checked In <span id="tabCountChecked" class="seg-count">0</span></button>
             </div>
 
+            <select id="ficoSelect" class="sort-select" aria-label="Filter by FICO">
+              <option value="all">All FICO</option>
+            </select>
+
             <select id="sortSelect" class="sort-select" aria-label="Sort attendees">
               <option value="pending_first">Pending First</option>
               <option value="student_id">Student ID (A–Z)</option>
@@ -255,19 +259,26 @@
             <input id="fieldName" type="text" required placeholder="e.g. Alex Tan" />
           </div>
           <div class="form-group">
-            <label for="fieldTicketCode">Student ID <span class="req">*</span></label>
-            <input id="fieldTicketCode" type="text" placeholder="e.g. S2026105" />
+            <label for="fieldCategory">Role <span class="req">*</span></label>
+            <select id="fieldCategory" class="form-select">
+              <option value="Student">Student</option>
+              <option value="UBD Staff">UBD Staff</option>
+              <option value="Public">Public</option>
+            </select>
           </div>
-          <div class="form-group">
+          <div class="form-group" id="studentIdGroup">
+            <label for="fieldTicketCode">Student ID</label>
+            <input id="fieldTicketCode" type="text" placeholder="e.g. 23B1001" />
+          </div>
+          <div class="form-group full" id="ficoGroup">
             <label for="fieldCompany">FICO (Faculty / Department)</label>
-            <input id="fieldCompany" type="text" list="ficoSuggestions" placeholder="e.g. Faculty of Computing" />
+            <input id="fieldCompany" type="text" list="ficoSuggestions" placeholder="e.g. SDS, FASS, FOS..." />
             <datalist id="ficoSuggestions"></datalist>
           </div>
           <div class="form-group full">
             <label for="fieldNotes">Notes (Optional)</label>
             <input id="fieldNotes" type="text" placeholder="Optional remarks" />
           </div>
-          <input id="fieldCategory" type="hidden" value="Walk-in" />
           <input id="fieldPhone" type="hidden" value="" />
           <input id="fieldEmail" type="hidden" value="" />
           <input id="fieldSeat" type="hidden" value="" />
@@ -298,7 +309,7 @@
       </div>
       <div class="modal-body">
         <div class="import-top-bar">
-          <p class="helper-text">Supports <code>.xlsx</code>, <code>.xls</code>, and <code>.csv</code>. Auto-detects columns: <strong>Name</strong>, <strong>Student ID</strong>, <strong>FICO</strong> (and optional Notes).</p>
+          <p class="helper-text">Supports <code>.xlsx</code>, <code>.xls</code>, and <code>.csv</code>. Auto-detects: <strong>Name</strong>, <strong>Role</strong> (Student / UBD Staff / Public), <strong>Student ID</strong>, <strong>FICO</strong>, and Notes.</p>
           <button type="button" id="btnDownloadTemplate" class="btn btn-secondary btn-sm">Download Template</button>
         </div>
 
@@ -328,6 +339,7 @@
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Role</th>
                   <th>Student ID</th>
                   <th>FICO</th>
                   <th>Notes</th>

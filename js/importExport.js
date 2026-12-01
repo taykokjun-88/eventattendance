@@ -16,8 +16,8 @@ const COLUMN_ALIASES = {
     '所属院系', '院系', '学院', '系别', '专业', '班级', '公司', '单位', '部门'
   ],
   category: [
-    'category', 'ticket', 'ticket type', 'type', 'group', 'role', 'tag', 'tier', 'batch',
-    '票种', '分类', '分组', '标签', '身份', '类别'
+    'role', 'identity', 'attendee type', 'participant type', 'category', 'type', 'group', 'status_type',
+    '身份', '类别', '分组', '票种', '分类'
   ],
   phone: [
     'phone', 'mobile', 'tel', 'telephone', 'cell', 'contact', 'hp', 'whatsapp',
@@ -111,6 +111,15 @@ function parseCsvText(text) {
   return rows.filter((r) => r.some((c) => String(c || '').trim() !== ''));
 }
 
+function normalizeRole(val, hasStudentId) {
+  const s = String(val || '').trim().toLowerCase();
+  if (!s) return hasStudentId ? 'Student' : 'Public';
+  if (s.includes('student') || s.includes('学生') || s.includes('學生')) return 'Student';
+  if (s.includes('ubd') || s.includes('staff') || s.includes('faculty') || s.includes('lecturer') || s.includes('教职') || s.includes('职员')) return 'UBD Staff';
+  if (s.includes('public') || s.includes('guest') || s.includes('visitor') || s.includes('公众') || s.includes('公眾')) return 'Public';
+  return String(val).trim();
+}
+
 function rawTableToAttendees(matrix) {
   if (!matrix || matrix.length < 2) {
     throw new Error('No valid data rows found (file must include a header row and at least one attendee).');
@@ -134,7 +143,7 @@ function rawTableToAttendees(matrix) {
       ticket_code: '',
       name: '',
       company: '',
-      category: 'Pre-Registered',
+      category: '',
       phone: '',
       email: '',
       seat: '',
@@ -158,6 +167,7 @@ function rawTableToAttendees(matrix) {
 
     if (record.name || record.ticket_code) {
       if (!record.name) record.name = record.ticket_code;
+      record.category = normalizeRole(record.category, Boolean(record.ticket_code));
       attendees.push(record);
     }
   }
@@ -200,6 +210,7 @@ function formatDateTime(iso) {
 function buildExportRows(attendees) {
   return attendees.map((a) => ({
     Name: a.name || '',
+    Role: a.category || 'Student',
     'Student ID': a.ticket_code || '',
     FICO: a.company || '',
     Status: a.checked_in ? 'Checked In' : 'Not Checked In',
@@ -265,11 +276,11 @@ export function exportToExcel(attendees, eventName = 'attendance') {
 }
 
 export function downloadTemplateCsv() {
-  const headers = ['Name', 'Student ID', 'FICO', 'Notes'];
+  const headers = ['Name', 'Role', 'Student ID', 'FICO', 'Notes'];
   const sample = [
-    ['Marcus Lin', 'S2026101', 'Faculty of Computing', ''],
-    ['Sarah Chen', 'S2026102', 'Faculty of Business', ''],
-    ['David Tan', 'S2026103', 'Faculty of Engineering', '']
+    ['Marcus Lin', 'Student', '23B1001', 'SDS', ''],
+    ['Dr. Sarah Chen', 'UBD Staff', '', 'FASS', ''],
+    ['David Tan', 'Public', '', '', 'Guest']
   ];
   const lines = [headers.join(','), ...sample.map((r) => r.join(','))];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });

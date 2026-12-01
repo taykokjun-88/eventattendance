@@ -38,7 +38,8 @@ const store = new AttendanceStore();
 const uiState = {
   search: '',
   statusFilter: 'all', // 'all' | 'pending' | 'checked'
-  categoryFilter: 'all',
+  roleFilter: 'all',   // 'all' | 'Student' | 'UBD Staff' | 'Public' | custom
+  ficoFilter: 'all',
   sortBy: 'pending_first',
   pendingImportRows: []
 };
@@ -82,6 +83,7 @@ const els = {
   // Toolbar
   searchInput: $('searchInput'),
   clearSearchBtn: $('clearSearchBtn'),
+  ficoSelect: $('ficoSelect'),
   sortSelect: $('sortSelect'),
   tabCountAll: $('tabCountAll'),
   tabCountPending: $('tabCountPending'),
@@ -112,6 +114,8 @@ const els = {
   attendeeForm: $('attendeeForm'),
   fieldId: $('fieldId'),
   fieldTicketCode: $('fieldTicketCode'),
+  studentIdGroup: $('studentIdGroup'),
+  ficoGroup: $('ficoGroup'),
   fieldName: $('fieldName'),
   fieldCompany: $('fieldCompany'),
   fieldCategory: $('fieldCategory'),
@@ -203,15 +207,20 @@ function highlightMatch(text, query) {
   }
 }
 
-function getCategoryBadgeClass(cat) {
-  const norm = String(cat || '').toLowerCase();
-  if (norm.includes('vip')) return 'badge-vip';
-  if (norm.includes('speak')) return 'badge-speaker';
-  if (norm.includes('media')) return 'badge-media';
-  if (norm.includes('staff')) return 'badge-staff';
-  if (norm.includes('walk')) return 'badge-walkin';
-  if (norm.includes('pre') || norm.includes('general')) return 'badge-general';
+function getRoleBadgeClass(role) {
+  const norm = String(role || '').toLowerCase();
+  if (norm.includes('student')) return 'badge-general';
+  if (norm.includes('ubd') || norm.includes('staff')) return 'badge-speaker';
+  if (norm.includes('public')) return 'badge-vip';
   return 'badge-custom';
+}
+
+function getNormalizedRole(a) {
+  const raw = String(a.category || '').trim();
+  if (!raw || raw === 'Pre-Registered' || raw === 'General' || raw === 'Walk-in') {
+    return a.ticket_code ? 'Student' : 'Public';
+  }
+  return raw;
 }
 
 function formatTimeShort(iso) {
@@ -257,14 +266,19 @@ function getFilteredAttendees() {
   const list = store.attendees.filter((a) => {
     if (uiState.statusFilter === 'checked' && !a.checked_in) return false;
     if (uiState.statusFilter === 'pending' && a.checked_in) return false;
-    const ficoVal = (a.company || '').trim() || 'Unassigned';
-    if (uiState.categoryFilter !== 'all' && ficoVal !== uiState.categoryFilter) {
+    const roleVal = getNormalizedRole(a);
+    if (uiState.roleFilter !== 'all' && roleVal !== uiState.roleFilter) {
+      return false;
+    }
+    const ficoVal = (a.company || '').trim();
+    if (uiState.ficoFilter !== 'all' && ficoVal !== uiState.ficoFilter) {
       return false;
     }
     if (!q) return true;
     const hay = [
       a.ticket_code,
       a.name,
+      roleVal,
       a.company,
       a.notes
     ]
@@ -373,44 +387,68 @@ function renderStatsAndCategories() {
   els.tabCountPending.textContent = pending;
   els.tabCountChecked.textContent = checked;
 
+  // Role counts (always show Student, UBD Staff, Public in order)
+  const defaultRoles = ['Student', 'UBD Staff', 'Public'];
+  const roleMap = new Map(defaultRoles.map((r) => [r, { total: 0, checked: 0 }]));
   const ficoMap = new Map();
+
   for (const a of all) {
-    const fico = (a.company || '').trim() || 'Unassigned';
-    if (!ficoMap.has(fico)) ficoMap.set(fico, { total: 0, checked: 0 });
-    const entry = ficoMap.get(fico);
-    entry.total++;
-    if (a.checked_in) entry.checked++;
+    const role = getNormalizedRole(a);
+    if (!roleMap.has(role)) roleMap.set(role, { total: 0, checked: 0 });
+    const rEntry = roleMap.get(role);
+    rEntry.total++;
+    if (a.checked_in) rEntry.checked++;
+
+    const fico = (a.company || '').trim();
+    if (fico) {
+      if (!ficoMap.has(fico)) ficoMap.set(fico, { total: 0, checked: 0 });
+      const fEntry = ficoMap.get(fico);
+      fEntry.total++;
+      if (a.checked_in) fEntry.checked++;
+    }
   }
 
-  if (uiState.categoryFilter !== 'all' && !ficoMap.has(uiState.categoryFilter)) {
-    uiState.categoryFilter = 'all';
+  if (uiState.roleFilter !== 'all' && !roleMap.has(uiState.roleFilter)) {
+    uiState.roleFilter = 'all';
+  }
+  if (uiState.ficoFilter !== 'all' && !ficoMap.has(uiState.ficoFilter)) {
+    uiState.ficoFilter = 'all';
   }
 
-  const sortedFicos = [...ficoMap.entries()].sort((a, b) => b[1].total - a[1].total);
-  els.categoryMiniStats.innerHTML = sortedFicos
-    .slice(0, 6)
+  const roleEntries = [...roleMap.entries()];
+  els.categoryMiniStats.innerHTML = roleEntries
     .map(
-      ([fico, stat]) =>
-        `<span class="mini-stat-pill">${escapeHtml(fico)} ${stat.checked}/${stat.total}</span>`
+      ([role, stat]) =>
+        `<span class="mini-stat-pill">${escapeHtml(role)} ${stat.checked}/${stat.total}</span>`
     )
     .join('');
 
   els.categoryFilterBar.innerHTML = [
-    `<button class="cat-chip ${uiState.categoryFilter === 'all' ? 'active' : ''}" data-cat="all">
-      All FICO <span class="cat-chip-count">${total}</span>
+    `<button class="cat-chip ${uiState.roleFilter === 'all' ? 'active' : ''}" data-role="all">
+      All Roles <span class="cat-chip-count">${total}</span>
     </button>`,
-    ...sortedFicos.map(
-      ([fico, stat]) =>
-        `<button class="cat-chip ${uiState.categoryFilter === fico ? 'active' : ''}" data-cat="${escapeHtml(fico)}">
-          ${escapeHtml(fico)} <span class="cat-chip-count">${stat.checked}/${stat.total}</span>
+    ...roleEntries.map(
+      ([role, stat]) =>
+        `<button class="cat-chip ${uiState.roleFilter === role ? 'active' : ''}" data-role="${escapeHtml(role)}">
+          ${escapeHtml(role)} <span class="cat-chip-count">${stat.checked}/${stat.total}</span>
         </button>`
     )
   ].join('');
 
+  // Populate FICO dropdown & datalist
+  const sortedFicos = [...ficoMap.entries()].sort((a, b) => b[1].total - a[1].total);
+  const ficoOptionsHtml = [
+    `<option value="all">All FICO (${sortedFicos.length})</option>`,
+    ...sortedFicos.map(
+      ([fico, stat]) =>
+        `<option value="${escapeHtml(fico)}" ${uiState.ficoFilter === fico ? 'selected' : ''}>${escapeHtml(fico)} (${stat.checked}/${stat.total})</option>`
+    )
+  ].join('');
+  els.ficoSelect.innerHTML = ficoOptionsHtml;
+
   const datalist = document.getElementById('ficoSuggestions');
   if (datalist) {
     datalist.innerHTML = sortedFicos
-      .filter(([fico]) => fico !== 'Unassigned')
       .map(([fico]) => `<option value="${escapeHtml(fico)}"></option>`)
       .join('');
   }
@@ -444,6 +482,8 @@ function renderList() {
 
   const html = filtered
     .map((a) => {
+      const role = getNormalizedRole(a);
+      const roleCls = getRoleBadgeClass(role);
       const checkedCls = a.checked_in ? 'is-checked' : '';
       const btnCls = a.checked_in ? 'checked' : 'unchecked';
       const btnContent = a.checked_in
@@ -457,17 +497,24 @@ function renderList() {
            </div>`
         : '<div class="pending-stamp">Not checked in</div>';
 
+      const hasMeta = Boolean(a.ticket_code || a.company);
+
       return `
         <div class="attendee-row ${checkedCls}" data-id="${escapeHtml(a.id)}">
           <div class="attendee-primary">
             <div class="name-line">
               <span class="attendee-name">${highlightMatch(a.name, q)}</span>
+              <span class="badge ${roleCls}">${escapeHtml(role)}</span>
               ${a.is_walk_in ? '<span class="walkin-tag">Walk-in</span>' : ''}
             </div>
-            <div class="meta-line">
-              ${a.ticket_code ? `<span class="student-id-pill">ID: ${highlightMatch(a.ticket_code, q)}</span>` : ''}
-              ${a.company ? `<span class="fico-pill">FICO: ${highlightMatch(a.company, q)}</span>` : ''}
-            </div>
+            ${
+              hasMeta
+                ? `<div class="meta-line">
+                     ${a.ticket_code ? `<span class="student-id-pill">ID: ${highlightMatch(a.ticket_code, q)}</span>` : ''}
+                     ${a.company ? `<span class="fico-pill">FICO: ${highlightMatch(a.company, q)}</span>` : ''}
+                   </div>`
+                : ''
+            }
             ${a.notes ? `<div class="notes-line">Note: ${highlightMatch(a.notes, q)}</div>` : ''}
           </div>
 
@@ -511,15 +558,23 @@ function closeModal(modalEl) {
   modalEl.classList.add('hidden');
 }
 
+function syncRoleFieldsVisibility() {
+  const role = els.fieldCategory.value;
+  const isStudent = role === 'Student';
+  els.studentIdGroup.classList.toggle('hidden', !isStudent);
+  if (!isStudent) {
+    els.fieldTicketCode.value = '';
+  }
+}
+
 function openWalkInModal(prefillQuery = '') {
   els.attendeeModalTitle.textContent = 'Walk-in Registration';
   els.fieldId.value = '';
-  // If prefill looks like an ID (has digits), put in Student ID; otherwise put in Name
   const looksLikeId = /\d/.test(prefillQuery);
+  els.fieldCategory.value = 'Student';
   els.fieldTicketCode.value = looksLikeId ? prefillQuery : '';
   els.fieldName.value = looksLikeId ? '' : prefillQuery;
   els.fieldCompany.value = '';
-  els.fieldCategory.value = 'Walk-in';
   els.fieldPhone.value = '';
   els.fieldEmail.value = '';
   els.fieldSeat.value = '';
@@ -528,8 +583,9 @@ function openWalkInModal(prefillQuery = '') {
   els.walkInCheckRow.classList.remove('hidden');
   els.btnDeleteAttendee.classList.add('hidden');
   els.btnSubmitAttendee.textContent = 'Save & Check In';
+  syncRoleFieldsVisibility();
   openModal(els.attendeeModal);
-  setTimeout(() => (looksLikeId ? els.fieldName : els.fieldTicketCode).focus(), 50);
+  setTimeout(() => els.fieldName.focus(), 50);
 }
 
 function openEditModal(id) {
@@ -537,10 +593,18 @@ function openEditModal(id) {
   if (!person) return;
   els.attendeeModalTitle.textContent = 'Edit Attendee';
   els.fieldId.value = person.id;
+  const role = getNormalizedRole(person);
+  // Ensure role exists as option
+  if (![...els.fieldCategory.options].some((o) => o.value === role)) {
+    const opt = document.createElement('option');
+    opt.value = role;
+    opt.textContent = role;
+    els.fieldCategory.appendChild(opt);
+  }
+  els.fieldCategory.value = role;
   els.fieldTicketCode.value = person.ticket_code || '';
   els.fieldName.value = person.name || '';
   els.fieldCompany.value = person.company || '';
-  els.fieldCategory.value = person.category || 'Pre-Registered';
   els.fieldPhone.value = person.phone || '';
   els.fieldEmail.value = person.email || '';
   els.fieldSeat.value = person.seat || '';
@@ -548,6 +612,7 @@ function openEditModal(id) {
   els.walkInCheckRow.classList.add('hidden');
   els.btnDeleteAttendee.classList.remove('hidden');
   els.btnSubmitAttendee.textContent = 'Save Changes';
+  syncRoleFieldsVisibility();
   openModal(els.attendeeModal);
   setTimeout(() => els.fieldName.focus(), 50);
 }
@@ -598,6 +663,7 @@ async function handleImportFile(file) {
         (r) => `
         <tr>
           <td><strong>${escapeHtml(r.name)}</strong></td>
+          <td>${escapeHtml(r.category || 'Student')}</td>
           <td><code>${escapeHtml(r.ticket_code || '—')}</code></td>
           <td>${escapeHtml(r.company || '—')}</td>
           <td>${escapeHtml(r.notes || '')}</td>
@@ -670,20 +736,28 @@ function bindEvents() {
     });
   });
 
-  // Sort
+  // FICO dropdown & Sort
+  els.ficoSelect.addEventListener('change', (e) => {
+    uiState.ficoFilter = e.target.value;
+    renderList();
+  });
+
   els.sortSelect.addEventListener('change', (e) => {
     uiState.sortBy = e.target.value;
     renderList();
   });
 
-  // Category filter
+  // Role filter chips
   els.categoryFilterBar.addEventListener('click', (e) => {
     const chip = e.target.closest('.cat-chip');
     if (!chip) return;
-    uiState.categoryFilter = chip.dataset.cat;
+    uiState.roleFilter = chip.dataset.role;
     renderStatsAndCategories();
     renderList();
   });
+
+  // Role change inside Walk-in / Edit modal
+  els.fieldCategory.addEventListener('change', syncRoleFieldsVisibility);
 
   // Attendee list actions
   els.attendeeList.addEventListener('click', (e) => {
@@ -701,7 +775,8 @@ function bindEvents() {
   els.emptyClearBtn.addEventListener('click', () => {
     uiState.search = '';
     uiState.statusFilter = 'all';
-    uiState.categoryFilter = 'all';
+    uiState.roleFilter = 'all';
+    uiState.ficoFilter = 'all';
     els.searchInput.value = '';
     els.clearSearchBtn.classList.add('hidden');
     document.querySelectorAll('.seg-btn').forEach((b) => {
@@ -754,11 +829,12 @@ function bindEvents() {
   els.attendeeForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = els.fieldId.value;
+    const role = els.fieldCategory.value || 'Student';
     const payload = {
-      ticket_code: els.fieldTicketCode.value,
+      ticket_code: role === 'Student' ? els.fieldTicketCode.value : '',
       name: els.fieldName.value,
       company: els.fieldCompany.value,
-      category: els.fieldCategory.value || 'Walk-in',
+      category: role,
       phone: els.fieldPhone.value,
       email: els.fieldEmail.value,
       seat: els.fieldSeat.value,
