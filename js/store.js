@@ -22,6 +22,23 @@ function isValidHeaderAscii(str) {
   return /^[\x21-\x7E]+$/.test(str);
 }
 
+const UBD_STUDENT_ID_PATTERN = /\b(2\d[bmdBMD]\d{4})\b/;
+
+function resolveStudentFields(nameVal, roleVal, studentIdVal, emailVal) {
+  const name = String(nameVal || '').trim();
+  let studentId = String(studentIdVal || '').trim().toUpperCase();
+  if (!studentId) {
+    const m = name.match(UBD_STUDENT_ID_PATTERN);
+    if (m) studentId = m[1].toUpperCase();
+  }
+  const role = studentId ? 'Student' : (String(roleVal || 'Student').trim() || 'Student');
+  let email = String(emailVal || '').trim();
+  if (role === 'Student' && studentId && !email) {
+    email = `${studentId.toLowerCase()}@ubd.edu.bn`;
+  }
+  return { name, role, studentId: role === 'Student' ? studentId : '', email };
+}
+
 function todayIsoDate() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -755,16 +772,16 @@ export class AttendanceStore {
   async addAttendee(input) {
     const nowIso = new Date().toISOString();
     const checkedIn = Boolean(input.checked_in);
-    const role = (input.category || 'Student').trim() || 'Student';
-    const studentId = role === 'Student' ? (input.ticket_code || '').trim() : '';
-    let email = (input.email || '').trim();
-    if (role === 'Student' && studentId && !email) {
-      email = `${studentId.toLowerCase()}@ubd.edu.bn`;
-    }
+    const { name, role, studentId, email } = resolveStudentFields(
+      input.name,
+      input.category || 'Student',
+      input.ticket_code,
+      input.email
+    );
 
     const payload = {
       ticket_code: studentId,
-      name: (input.name || '').trim(),
+      name,
       company: (input.company || '').trim(),
       category: role,
       email,
@@ -815,16 +832,16 @@ export class AttendanceStore {
     const idx = this.attendees.findIndex((a) => a.id === id);
     if (idx === -1) return null;
 
-    const role = (patch.category ?? this.attendees[idx].category).trim() || 'Student';
-    const studentId = role === 'Student' ? (patch.ticket_code ?? this.attendees[idx].ticket_code).trim() : '';
-    let email = (patch.email ?? this.attendees[idx].email).trim();
-    if (role === 'Student' && studentId && !email) {
-      email = `${studentId.toLowerCase()}@ubd.edu.bn`;
-    }
+    const { name, role, studentId, email } = resolveStudentFields(
+      patch.name ?? this.attendees[idx].name,
+      patch.category ?? this.attendees[idx].category,
+      patch.ticket_code ?? this.attendees[idx].ticket_code,
+      patch.email ?? this.attendees[idx].email
+    );
 
     const cleanPatch = {
       ticket_code: studentId,
-      name: (patch.name ?? this.attendees[idx].name).trim(),
+      name,
       company: (patch.company ?? this.attendees[idx].company).trim(),
       category: role,
       email,
@@ -879,15 +896,15 @@ export class AttendanceStore {
     const cleaned = rows
       .filter((r) => r && (String(r.name || '').trim() || String(r.ticket_code || '').trim()))
       .map((r) => {
-        const studentId = String(r.ticket_code || '').trim();
-        const role = studentId ? 'Student' : (String(r.category || 'Public').trim() || 'Public');
-        let email = String(r.email || '').trim();
-        if (role === 'Student' && studentId && !email) {
-          email = `${studentId.toLowerCase()}@ubd.edu.bn`;
-        }
+        const { name, role, studentId, email } = resolveStudentFields(
+          r.name || r.ticket_code,
+          r.category || 'Public',
+          r.ticket_code,
+          r.email
+        );
         const rec = {
           ticket_code: studentId,
-          name: String(r.name || studentId || '').trim(),
+          name: name || studentId,
           company: String(r.company || '').trim(),
           category: role,
           email,

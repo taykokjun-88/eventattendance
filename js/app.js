@@ -822,8 +822,27 @@ function bindEvents() {
     renderList();
   });
 
-  // Role change & live Student ID -> auto UBD email inside Walk-in / Edit modal
+  // Role change & live Student ID / Name -> auto Student role + Student ID + UBD email
   els.fieldCategory.addEventListener('change', syncRoleFieldsVisibility);
+
+  els.fieldName.addEventListener('input', () => {
+    const match = els.fieldName.value.trim().match(/\b(2\d[bmdBMD]\d{4})\b/);
+    if (match) {
+      const sid = match[1].toUpperCase();
+      if (els.fieldCategory.value !== 'Student') {
+        els.fieldCategory.value = 'Student';
+        syncRoleFieldsVisibility();
+      }
+      if (!els.fieldTicketCode.value.trim()) {
+        els.fieldTicketCode.value = sid;
+      }
+      const currentEmail = els.fieldEmail.value.trim();
+      if (!currentEmail || currentEmail.endsWith('@ubd.edu.bn')) {
+        els.fieldEmail.value = `${sid.toLowerCase()}@ubd.edu.bn`;
+      }
+    }
+  });
+
   els.fieldTicketCode.addEventListener('input', () => {
     if (els.fieldCategory.value !== 'Student') return;
     const raw = els.fieldTicketCode.value.trim();
