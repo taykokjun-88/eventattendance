@@ -142,18 +142,21 @@ export class AttendanceStore {
       savedCfg = {};
     }
 
-    if (savedCfg.supabaseUrl && savedCfg.supabaseAnonKey) {
-      this.config = {
-        supabaseUrl: sanitizeCredential(savedCfg.supabaseUrl).replace(/\/+$/, ''),
-        supabaseAnonKey: sanitizeCredential(savedCfg.supabaseAnonKey)
-      };
-      this.configSource = 'localStorage';
-    } else if (envCfg.supabaseUrl && envCfg.supabaseAnonKey) {
+    // Prefer Vercel server environment config (/api/config) over stale browser localStorage
+    if (envCfg.supabaseUrl && envCfg.supabaseAnonKey) {
       this.config = {
         supabaseUrl: sanitizeCredential(envCfg.supabaseUrl).replace(/\/+$/, ''),
         supabaseAnonKey: sanitizeCredential(envCfg.supabaseAnonKey)
       };
       this.configSource = 'env';
+      // Clear stale localStorage override so all devices stay synced with Vercel env
+      try { localStorage.removeItem(STORAGE_CFG_KEY); } catch { /* ignore */ }
+    } else if (savedCfg.supabaseUrl && savedCfg.supabaseAnonKey) {
+      this.config = {
+        supabaseUrl: sanitizeCredential(savedCfg.supabaseUrl).replace(/\/+$/, ''),
+        supabaseAnonKey: sanitizeCredential(savedCfg.supabaseAnonKey)
+      };
+      this.configSource = 'localStorage';
     }
 
     if (this.config.supabaseUrl && this.config.supabaseAnonKey) {
